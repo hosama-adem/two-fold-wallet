@@ -93,6 +93,45 @@ func (c *Client) GetStatus(ctx context.Context, ref string) (PaymentStatus, erro
 	return out, nil
 }
 
+// DailySettlement is the provider's end-of-day file (simulator implements this).
+type DailySettlement struct {
+	Provider string                `json:"provider"`
+	Date     string                `json:"date"`
+	Lines    []DailySettlementLine `json:"lines"`
+}
+
+// DailySettlementLine is one matched payment on the settlement file.
+type DailySettlementLine struct {
+	ProviderRef string `json:"provider_ref"`
+	Direction   string `json:"direction"`
+	Status      string `json:"status"`
+	AmountMinor int64  `json:"amount_minor"`
+	Currency    string `json:"currency"`
+}
+
+// FetchDailySettlement downloads the simulated settlement CSV/JSON for day (Addis date).
+func (c *Client) FetchDailySettlement(ctx context.Context, day time.Time) (DailySettlement, error) {
+	dateStr := day.In(time.FixedZone("EAT", 3*60*60)).Format("2006-01-02")
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/settlement/daily?date="+dateStr, nil)
+	if err != nil {
+		return DailySettlement{}, err
+	}
+	res, err := c.http.Do(httpReq)
+	if err != nil {
+		return DailySettlement{}, err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode >= 300 {
+		return DailySettlement{}, fmt.Errorf("provider: settlement %s: %s", res.Status, truncate(body))
+	}
+	var out DailySettlement
+	if err := json.Unmarshal(body, &out); err != nil {
+		return DailySettlement{}, err
+	}
+	return out, nil
+}
+
 func (c *Client) VerifyWebhook(headers http.Header, body []byte) error {
 	now := time.Now()
 	if c.now != nil {

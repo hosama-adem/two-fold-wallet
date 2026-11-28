@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Account struct {
@@ -60,6 +61,19 @@ type IdempotencyKey struct {
 	ResponseContentType *string   `json:"response_content_type"`
 	CreatedAt           time.Time `json:"created_at"`
 	ExpiresAt           time.Time `json:"expires_at"`
+}
+
+type IntegrityReport struct {
+	ID              uuid.UUID       `json:"id"`
+	Kind            string          `json:"kind"`
+	Status          string          `json:"status"`
+	StartedAt       time.Time       `json:"started_at"`
+	FinishedAt      time.Time       `json:"finished_at"`
+	AccountsChecked int32           `json:"accounts_checked"`
+	Mismatches      json.RawMessage `json:"mismatches"`
+	Provider        *string         `json:"provider"`
+	ReportDate      pgtype.Date     `json:"report_date"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 type JournalEntry struct {

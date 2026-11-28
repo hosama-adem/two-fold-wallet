@@ -82,3 +82,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Demo: register → verify → set PIN → preview fee → transfer under tier caps → history receipt. Fee preview and `expected_fee_minor` stop a stale quote; daily/per-txn limits refuse the next send with `limit_exceeded` and remaining room.
 - Journal: M3 closes with an OpenAPI tripwire. The next week starts async — provider simulator, top-ups, withdrawals.
+
+## feat: drift monitor and settlement reconciliation
+
+- Learned: reconciliation is a report, not a fix — corrupting `accounts.balance_minor` must open an `integrity_reports` row and bump `twofold_ledger_drift_accounts`, while the cache stays wrong until a human (or later adjustment) owns the repair.
+- Surprised: settlement matching is easiest as books↔rail on `provider_ref` for an Africa/Addis_Ababa day; unexplained money stays off the ledger until an approved suspense adjustment, never auto-posted by the job.
