@@ -1,6 +1,6 @@
 -- +goose Up
--- Integrity job results (PRD §11.5). Drift and settlement write reports;
--- they never rewrite balances. Ops review mismatches; adjustments are later.
+-- Integrity job results (PRD 11.5). Drift and settlement write reports.
+-- They never rewrite balances. Ops review mismatches. Adjustments are later.
 
 CREATE TABLE integrity_reports (
     id                UUID PRIMARY KEY,
