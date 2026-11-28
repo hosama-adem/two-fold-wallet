@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/collections", s.handleCollection)
 	mux.HandleFunc("POST /v1/payouts", s.handlePayout)
 	mux.HandleFunc("GET /v1/payments/{ref}", s.handleGet)
+	mux.HandleFunc("GET /v1/settlement/daily", s.handleDailySettlement)
 	return mux
 }
 
@@ -138,6 +139,65 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		Currency:    p.Currency,
 		Reference:   p.Reference,
 		UpdatedAt:   p.UpdatedAt,
+	})
+}
+
+// DailySettlementResponse is the simulated provider settlement file (Day 27).
+type DailySettlementResponse struct {
+	Provider string                `json:"provider"`
+	Date     string                `json:"date"`
+	Lines    []DailySettlementLine `json:"lines"`
+}
+
+// DailySettlementLine is one payment on the settlement file.
+type DailySettlementLine struct {
+	ProviderRef string `json:"provider_ref"`
+	Direction   string `json:"direction"`
+	Status      string `json:"status"`
+	AmountMinor int64  `json:"amount_minor"`
+	Currency    string `json:"currency"`
+}
+
+func (s *Server) handleDailySettlement(w http.ResponseWriter, r *http.Request) {
+	dateStr := r.URL.Query().Get("date")
+	if dateStr == "" {
+		http.Error(w, "date=YYYY-MM-DD required", http.StatusBadRequest)
+		return
+	}
+	day, err := time.ParseInLocation("2006-01-02", dateStr, time.FixedZone("EAT", 3*60*60))
+	if err != nil {
+		http.Error(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
+		return
+	}
+	start := day
+	end := day.AddDate(0, 0, 1)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lines := make([]DailySettlementLine, 0)
+	for _, p := range s.byRef {
+		created := p.CreatedAt.In(start.Location())
+		if created.Before(start) || !created.Before(end) {
+			continue
+		}
+		dir := p.Kind
+		if dir == "collection" || dir == "payout" {
+			// ok
+		} else {
+			dir = "collection"
+		}
+		lines = append(lines, DailySettlementLine{
+			ProviderRef: p.ProviderRef,
+			Direction:   dir,
+			Status:      string(p.Status),
+			AmountMinor: p.AmountMinor,
+			Currency:    p.Currency,
+		})
+	}
+	writeJSON(w, http.StatusOK, DailySettlementResponse{
+		Provider: s.cfg.Name,
+		Date:     dateStr,
+		Lines:    lines,
 	})
 }
 
