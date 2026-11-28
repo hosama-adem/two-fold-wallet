@@ -27,7 +27,7 @@ tidy: ## Refresh Go module sums
 build: ## Compile the API
 	cd $(BACKEND) && go build -o bin/api ./cmd/api
 
-worker: ## Run River workers (outbox dispatch, cleanup, expiry, top-up poll)
+worker: ## Run River workers (outbox, expiry, top-up poll, drift, settlement)
 	@test -f $(ROOT)/.env || (echo "missing .env — copy .env.example to .env" && exit 1)
 	cd $(BACKEND) && go run ./cmd/worker
 

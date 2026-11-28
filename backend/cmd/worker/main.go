@@ -13,6 +13,7 @@ import (
 
 	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
+	"github.com/hosama-adem/twofold/backend/internal/integrity"
 	"github.com/hosama-adem/twofold/backend/internal/moneyrequest"
 	"github.com/hosama-adem/twofold/backend/internal/notification"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
@@ -57,6 +58,7 @@ func run() int {
 	requests := moneyrequest.NewService(pool, transfers)
 
 	var pollStale func(context.Context) (int, error)
+	var settlementSource integrity.ReportSource
 	rail, railErr := provider.NewClient(provider.ClientConfig{
 		Name:       cfg.ProviderName,
 		BaseURL:    cfg.ProviderBaseURL,
@@ -67,13 +69,23 @@ func run() int {
 		log.Warn("payout encryption disabled", "error", boxErr)
 	}
 	if railErr != nil {
-		log.Warn("provider client disabled; top-up poll skipped", "error", railErr)
+		log.Warn("provider client disabled; top-up poll and settlement skipped", "error", railErr)
 	} else {
 		fundingSvc := funding.NewService(pool, rail, audit.NewRecorder(pool), box, log)
 		pollStale = fundingSvc.PollStale
+		settlementSource = integrity.ClientSettlementSource{Client: rail}
 	}
 
 	notifyConsumer := notification.NewConsumer(pool, notification.LogSender{Log: log}, log)
+
+	drift := &integrity.DriftRunner{Pool: pool, Log: log, Now: time.Now}
+	settlement := &integrity.SettlementRunner{
+		Pool:     pool,
+		Source:   settlementSource,
+		Provider: cfg.ProviderName,
+		Log:      log,
+		Now:      time.Now,
+	}
 
 	workers := river.NewWorkers()
 	outbox.RegisterWorkers(workers, outbox.WorkerDeps{
@@ -85,13 +97,16 @@ func run() int {
 		PollStale:  pollStale,
 		Now:        time.Now,
 	})
+	integrity.RegisterWorkers(workers, drift, settlement, log)
+
+	periodic := append(outbox.PeriodicJobs(), integrity.PeriodicJobs()...)
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 4},
 		},
 		Workers:      workers,
-		PeriodicJobs: outbox.PeriodicJobs(),
+		PeriodicJobs: periodic,
 		Logger:       log,
 	})
 	if err != nil {
