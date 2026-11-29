@@ -166,10 +166,10 @@ func TestMoneyRequestDeclineAndCancel(t *testing.T) {
 		t.Fatalf("cancel status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Stranger cannot decline.
+	// Stranger cannot decline (404 — do not leak that the request exists).
 	other := createRequest(t, srv, tokenA, phoneB, amountMinor, "not yours")
 	rec = postJSON(t, srv, "/v1/requests/"+other.ID.String()+"/decline", tokenC, map[string]any{})
-	assertProblem(t, rec, http.StatusForbidden, "forbidden")
+	assertProblem(t, rec, http.StatusNotFound, "not_found")
 
 	incoming := listBox(t, srv, tokenB, "incoming")
 	outgoing := listBox(t, srv, tokenA, "outgoing")

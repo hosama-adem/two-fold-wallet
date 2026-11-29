@@ -23,11 +23,11 @@ import (
 )
 
 const (
-	kindCashOut          = "cash_out"
-	statusProcessing     = "processing"
-	directionPayout      = "payout"
-	actorUser            = "user"
-	eventNotifyReady     = "notify_ready"
+	kindCashOut      = "cash_out"
+	statusProcessing = "processing"
+	directionPayout  = "payout"
+	actorUser        = "user"
+	eventNotifyReady = "notify_ready"
 )
 
 // WithdrawInput is POST /v1/withdrawals.
@@ -292,7 +292,8 @@ func (s *Service) GetWithdrawal(ctx context.Context, userID, id uuid.UUID) (With
 		return Withdrawal{}, errWithdrawalNotFound()
 	}
 	if txn.InitiatorUserID == nil || *txn.InitiatorUserID != userID {
-		return Withdrawal{}, errWithdrawalForbidden()
+		// BOLA: same 404 as missing — do not leak that the withdrawal exists.
+		return Withdrawal{}, errWithdrawalNotFound()
 	}
 	pay, err := q.GetProviderPaymentByTxn(ctx, txn.ID)
 	if err != nil {
