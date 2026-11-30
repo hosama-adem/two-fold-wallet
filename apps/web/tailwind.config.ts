@@ -69,9 +69,20 @@ const config: Config = {
           from: { opacity: "0", transform: "translateY(8px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        "lock-pulse": {
+          "0%": { transform: "scale(1)" },
+          "45%": { transform: "scale(1.02)" },
+          "100%": { transform: "scale(1)" },
+        },
+        "stamp-in": {
+          from: { opacity: "0", transform: "rotate(-8deg) scale(1.12)" },
+          to: { opacity: "1", transform: "rotate(-2deg) scale(1)" },
+        },
       },
       animation: {
         "fade-up": "fade-up 200ms ease-out both",
+        "lock-pulse": "lock-pulse 220ms ease-out both",
+        "stamp-in": "stamp-in 180ms ease-out both",
       },
     },
   },
