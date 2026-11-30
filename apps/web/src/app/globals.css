@@ -1,0 +1,109 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Twofold design tokens (docs/design-system.md).
+  Light defaults; .dark overrides for night ledger.
+*/
+
+:root {
+  --ink: #07140f;
+  --ink-muted: #3d5248;
+  --paper: #f2f5f3;
+  --surface: #ffffff;
+  --line: #d5ded8;
+  --highland: #0f4a38;
+  --highland-deep: #083024;
+  --copper: #b8893b;
+  --success: #1b7a4a;
+  --warning: #a15c12;
+  --danger: #a11f2c;
+  --ledger-debit: #8b2e2e;
+  --ledger-credit: #1b7a4a;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --border: var(--line);
+  --ring: var(--copper);
+  --primary: var(--highland);
+  --primary-foreground: #ffffff;
+  --muted: #e6ebe8;
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--copper);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --radius: 0.75rem;
+}
+
+.dark {
+  --ink: #e8f0ec;
+  --ink-muted: #9bb0a4;
+  --paper: #07140f;
+  --surface: #0f1f18;
+  --line: #1e332a;
+  --highland: #3d9a78;
+  --highland-deep: #2a6b54;
+  --copper: #d4a84e;
+  --success: #3db875;
+  --warning: #d4892a;
+  --danger: #e04555;
+  --ledger-debit: #e07070;
+  --ledger-credit: #3db875;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --border: var(--line);
+  --ring: var(--copper);
+  --primary: var(--highland);
+  --primary-foreground: #07140f;
+  --muted: #12241c;
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--copper);
+  --accent-foreground: #07140f;
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-body antialiased;
+    background-image:
+      radial-gradient(1200px 600px at 10% -10%, rgba(184, 137, 59, 0.12), transparent 55%),
+      radial-gradient(900px 500px at 100% 0%, rgba(15, 74, 56, 0.1), transparent 50%);
+    min-height: 100dvh;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(1000px 500px at 0% -10%, rgba(212, 168, 78, 0.08), transparent 50%),
+      radial-gradient(800px 480px at 100% 0%, rgba(61, 154, 120, 0.12), transparent 45%);
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
