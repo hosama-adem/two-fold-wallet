@@ -102,3 +102,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: `openapi-typescript` + `openapi-fetch` make the browser speak the same contract as CI, while a Next BFF keeps the refresh token in an httpOnly cookie and the access token in memory — never `localStorage`. Forms map `problem+json` onto react-hook-form fields, and a single 401→refresh→retry pass keeps TanStack Query calm.
 - Surprised: verify does not return tokens, so a short-lived `sessionStorage` password handoff after register lets OTP auto-login into set-PIN without teaching the browser to remember secrets.
+
+## feat(web): send money flow with fee preview and PIN
+
+- Learned: each send step lives in the URL so Back restores it, and the Idempotency-Key is minted once per attempt — a second tap reuses it, a wrong PIN rotates it because the body changed.
+- Surprised: the success screen has to wait for 201. A dropped response retries the same key, so Twofold replays the first transfer instead of posting another.
