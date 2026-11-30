@@ -229,7 +229,8 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (PayResult, error) {
 		return PayResult{}, err
 	}
 	if row.PayerID != in.PayerUserID {
-		return PayResult{}, errForbidden()
+		// BOLA: same 404 as missing — do not leak that the request exists.
+		return PayResult{}, errNotFound()
 	}
 	if row.Status != statusPending {
 		return PayResult{}, errNotPending("This money request is no longer pending.")
@@ -419,10 +420,10 @@ func (s *Service) mapGuardError(ctx context.Context, requestID, actor uuid.UUID,
 		return getErr
 	}
 	if asRequester && row.RequesterID != actor {
-		return errForbidden()
+		return errNotFound()
 	}
 	if !asRequester && row.PayerID != actor {
-		return errForbidden()
+		return errNotFound()
 	}
 	if row.Status != statusPending {
 		return errNotPending("This money request is no longer pending.")

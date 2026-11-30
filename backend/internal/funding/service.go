@@ -277,7 +277,8 @@ func (s *Service) Get(ctx context.Context, userID, topUpID uuid.UUID) (TopUp, er
 		return TopUp{}, errTopupNotFound()
 	}
 	if txn.InitiatorUserID == nil || *txn.InitiatorUserID != userID {
-		return TopUp{}, errTopupForbidden()
+		// BOLA: same 404 as missing — do not leak that the top-up exists.
+		return TopUp{}, errTopupNotFound()
 	}
 	pay, err := q.GetProviderPaymentByTxn(ctx, txn.ID)
 	if err != nil {

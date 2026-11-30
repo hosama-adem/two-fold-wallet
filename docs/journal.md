@@ -87,3 +87,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: reconciliation is a report, not a fix — corrupting `accounts.balance_minor` must open an `integrity_reports` row and bump `twofold_ledger_drift_accounts`, while the cache stays wrong until a human (or later adjustment) owns the repair.
 - Surprised: settlement matching is easiest as books↔rail on `provider_ref` for an Africa/Addis_Ababa day; unexplained money stays off the ledger until an approved suspense adjustment, never auto-posted by the job.
+
+## test: BOLA authorization suite for every endpoint
+
+- Learned: Bob using Alice's id must get the same 404 as a missing object — a 403 would confirm the resource exists. The suite is table-driven from OpenAPI `{id}` / `{reference}` paths so a new ID route without a case fails the build.
+- Surprised: top-ups, withdrawals, and money-request actions still returned 403 for wrong owners; flipping those to 404 was the real security fix, and the Alice/Bob seed (session, receipt, request, top-up, destination, withdrawal, notification) closes Week 4 with a clean journal for the top-up → transfer → cash-out story.

@@ -27,10 +27,6 @@ func errTopupNotFound() error {
 	return httpx.NotFound("Top-up was not found.")
 }
 
-func errTopupForbidden() error {
-	return httpx.New(http.StatusForbidden, "forbidden", "Forbidden", "You cannot view this top-up.")
-}
-
 func errWebhookUnauthorized() error {
 	return httpx.New(http.StatusUnauthorized, "webhook_unauthorized", "Unauthorized",
 		"Webhook signature is missing, invalid, or outside the allowed time window.")
@@ -50,10 +46,6 @@ func errDestinationNotFound() error {
 
 func errWithdrawalNotFound() error {
 	return httpx.NotFound("Withdrawal was not found.")
-}
-
-func errWithdrawalForbidden() error {
-	return httpx.New(http.StatusForbidden, "forbidden", "Forbidden", "You cannot view this withdrawal.")
 }
 
 func errFeeChanged(expected, actual int64) error {
