@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { MoneyParseError, formatMoney, parseAmount } from "./money";
+import {
+  MoneyParseError,
+  amountInWords,
+  amountInWordsSigned,
+  formatMoney,
+  formatSignedMoney,
+  hiddenMoney,
+  integerToWords,
+  parseAmount,
+} from "./money";
 
 describe("formatMoney", () => {
   it('formats 10200 ETB as "ETB 102.00"', () => {
@@ -19,6 +28,40 @@ describe("formatMoney", () => {
 
   it("rejects non-integer minors", () => {
     expect(() => formatMoney(10.2, "ETB")).toThrow(MoneyParseError);
+  });
+});
+
+describe("formatSignedMoney", () => {
+  it("marks credits and debits explicitly", () => {
+    expect(formatSignedMoney(10200, "ETB")).toBe("ETB +102.00");
+    expect(formatSignedMoney(-500, "ETB")).toBe("ETB −5.00");
+    expect(formatSignedMoney(0, "ETB")).toBe("ETB 0.00");
+  });
+});
+
+describe("hiddenMoney", () => {
+  it("masks the numeric portion", () => {
+    expect(hiddenMoney("ETB")).toBe("ETB ••••");
+  });
+});
+
+describe("amountInWords", () => {
+  it("speaks whole birr and cents", () => {
+    expect(amountInWords(12550, "ETB")).toBe("one hundred twenty-five birr and fifty cents");
+    expect(amountInWords(10200, "ETB")).toBe("one hundred two birr");
+    expect(amountInWords(5, "ETB")).toBe("five cents");
+    expect(amountInWords(0, "ETB")).toBe("zero birr");
+    expect(amountInWords(-100, "ETB")).toBe("minus one birr");
+  });
+
+  it("handles thousands", () => {
+    expect(integerToWords(1250)).toBe("one thousand two hundred fifty");
+    expect(amountInWords(125000, "ETB")).toBe("one thousand two hundred fifty birr");
+  });
+
+  it("labels signed movements for screen readers", () => {
+    expect(amountInWordsSigned(10200)).toBe("credit of one hundred two birr");
+    expect(amountInWordsSigned(-500)).toBe("debit of five birr");
   });
 });
 
