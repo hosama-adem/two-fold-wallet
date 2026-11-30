@@ -7,6 +7,10 @@ export const problemSchema = z.object({
   detail: z.string().optional(),
   code: z.string().optional(),
   request_id: z.string().optional(),
+  tries_remaining: z.number().nullable().optional(),
+  locked_until: z.string().nullable().optional(),
+  limit: z.string().nullable().optional(),
+  remaining_minor: z.number().nullable().optional(),
 });
 
 export type Problem = z.infer<typeof problemSchema>;
