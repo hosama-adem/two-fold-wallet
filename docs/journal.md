@@ -97,3 +97,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: design tokens as CSS variables + a Tailwind theme keep highland/copper/paper one source of truth, while `formatMoney` / `parseAmount` force ETB minors through the UI so `10200` always reads `ETB 102.00` and three decimals never sneak in.
 - Surprised: Next.js font loaders make Fraunces, Figtree, IBM Plex Mono, and Noto Sans Ethiopic easy, but dark mode still needs `suppressHydrationWarning` + `next-themes` so the shell does not flash the wrong paper colour on first paint.
+
+## feat(web): generated API client and sign-up/login flows
+
+- Learned: `openapi-typescript` + `openapi-fetch` make the browser speak the same contract as CI, while a Next BFF keeps the refresh token in an httpOnly cookie and the access token in memory — never `localStorage`. Forms map `problem+json` onto react-hook-form fields, and a single 401→refresh→retry pass keeps TanStack Query calm.
+- Surprised: verify does not return tokens, so a short-lived `sessionStorage` password handoff after register lets OTP auto-login into set-PIN without teaching the browser to remember secrets.
