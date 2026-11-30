@@ -60,7 +60,7 @@ export function PinSheet({
           Enter your PIN
         </h2>
         <p className="mt-1 text-body text-ink-muted">
-          Four digits. We wait for Twofold to record the transfer — it is not sent until then.
+          Four digits. We wait for Twofold to record the move — nothing is final until then.
         </p>
 
         <p className="sr-only" aria-live="polite">
@@ -90,7 +90,7 @@ export function PinSheet({
 
         {sending ? (
           <p className="mt-6 text-center text-body text-ink" role="status" aria-live="assertive">
-            Recording the transfer. Nothing is sent until the server confirms.
+            Recording with Twofold. Nothing is final until the server confirms.
           </p>
         ) : (
           <div className="mt-5">
