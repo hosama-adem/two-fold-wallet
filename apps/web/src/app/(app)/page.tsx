@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { formatMoney } from "@/lib/money";
 
 export default function HomePage() {
@@ -13,6 +15,20 @@ export default function HomePage() {
         <p className="max-w-[22rem] text-body text-ink-muted">
           Every birr, recorded twice. Your ledger balance always rebuilds from postings.
         </p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link
+            href="/welcome"
+            className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
+          >
+            Get started
+          </Link>
+          <Link
+            href="/login"
+            className="inline-flex h-11 items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-semibold text-ink"
+          >
+            Log in
+          </Link>
+        </div>
       </section>
 
       <section
@@ -27,7 +43,7 @@ export default function HomePage() {
           {sampleBalance}
         </p>
         <p className="text-caption text-ink-muted">
-          Placeholder until Day 31 wires live balances. Auth lands on Day 30.
+          Placeholder until Day 31 wires live balances from `/v1/wallets`.
         </p>
       </section>
     </div>

@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree, Fraunces, IBM_Plex_Mono, Noto_Sans_Ethiopic } from "next/font/google";
 
-import { AppShell } from "@/components/shell/app-shell";
-import { ThemeProvider } from "@/components/theme-provider";
+import { Providers } from "@/components/providers";
 
 import "./globals.css";
 
@@ -56,9 +55,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${figtree.variable} ${fraunces.variable} ${plexMono.variable} ${notoEthiopic.variable}`}
     >
       <body>
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <AppShell>{children}</AppShell>
-        </ThemeProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
