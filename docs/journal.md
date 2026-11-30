@@ -92,3 +92,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: Bob using Alice's id must get the same 404 as a missing object — a 403 would confirm the resource exists. The suite is table-driven from OpenAPI `{id}` / `{reference}` paths so a new ID route without a case fails the build.
 - Surprised: top-ups, withdrawals, and money-request actions still returned 403 for wrong owners; flipping those to 404 was the real security fix, and the Alice/Bob seed (session, receipt, request, top-up, destination, withdrawal, notification) closes Week 4 with a clean journal for the top-up → transfer → cash-out story.
+
+## feat(web): scaffold the customer app with Twofold design tokens
+
+- Learned: design tokens as CSS variables + a Tailwind theme keep highland/copper/paper one source of truth, while `formatMoney` / `parseAmount` force ETB minors through the UI so `10200` always reads `ETB 102.00` and three decimals never sneak in.
+- Surprised: Next.js font loaders make Fraunces, Figtree, IBM Plex Mono, and Noto Sans Ethiopic easy, but dark mode still needs `suppressHydrationWarning` + `next-themes` so the shell does not flash the wrong paper colour on first paint.

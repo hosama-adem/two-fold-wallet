@@ -77,7 +77,17 @@ curl -s localhost:8080/health
 curl -s localhost:8080/ready
 ```
 
-Useful targets: `migrate-down`, `migrate-new <name>`, `generate` (sqlc), `test`, `test-concurrency`, `seed`.  
+Useful targets: `migrate-down`, `migrate-new <name>`, `generate` (sqlc), `test`, `test-concurrency`, `seed`.
+
+Customer web (`apps/web`):
+
+```bash
+pnpm install
+pnpm dev:web          # http://localhost:3000
+pnpm test:web
+pnpm build:web
+```
+
 `make seed` is dev-only. It opens `+251911000042` (`@devwallet`) and, when the ledger balance is zero, credits 500.00 ETB with a real top-up journal. It refuses `APP_ENV=production`.  
 `Makefile` mirrors the same targets when GNU make is installed. Package layout lives under `backend/internal/` per PRD §16.2.
 

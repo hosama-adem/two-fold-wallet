@@ -1,0 +1,12 @@
+{
+  "name": "twofold",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @twofold/web dev",
+    "build:web": "pnpm --filter @twofold/web build",
+    "lint:web": "pnpm --filter @twofold/web lint",
+    "typecheck:web": "pnpm --filter @twofold/web typecheck",
+    "test:web": "pnpm --filter @twofold/web test"
+  }
+}
