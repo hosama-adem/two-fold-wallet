@@ -31,8 +31,8 @@ type Action =
 const ACTIONS: Action[] = [
   { id: "send", label: "Send", icon: ArrowUpRight, href: "/send" },
   { id: "request", label: "Request", icon: ArrowDownLeft, soon: true },
-  { id: "topup", label: "Top up", icon: WalletCards, soon: true },
-  { id: "cashout", label: "Cash out", icon: Banknote, soon: true },
+  { id: "topup", label: "Top up", icon: WalletCards, href: "/top-up" },
+  { id: "cashout", label: "Cash out", icon: Banknote, href: "/cash-out" },
   { id: "scan", label: "Scan", icon: QrCode, soon: true },
 ];
 

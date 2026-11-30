@@ -107,3 +107,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: each send step lives in the URL so Back restores it, and the Idempotency-Key is minted once per attempt — a second tap reuses it, a wrong PIN rotates it because the body changed.
 - Surprised: the success screen has to wait for 201. A dropped response retries the same key, so Twofold replays the first transfer instead of posting another.
+
+## feat(web): top-up and cash-out with live status
+
+- Learned: pending cash needs a timeline with a reason and a next step, then polling with backoff that stops the moment the status is final — a bare spinner is not a product.
+- Surprised: a declined cash-out is not “lost money”; the hold reverses and available balance comes back, so the failed screen has to say refunded in plain words.
