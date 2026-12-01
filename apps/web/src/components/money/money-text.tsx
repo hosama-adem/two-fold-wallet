@@ -43,10 +43,10 @@ export function MoneyText({
   return (
     <span
       className={cn("font-mono tabular-nums tracking-tight", className)}
-      aria-label={spoken}
       {...(live ? { "aria-live": "polite" as const } : {})}
     >
       <span aria-hidden="true">{visible}</span>
+      <span className="sr-only">{spoken}</span>
     </span>
   );
 }

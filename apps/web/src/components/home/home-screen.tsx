@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useAuth } from "@/components/auth/auth-provider";
+import { useSessionGate } from "@/components/money-status/auth-gate";
 import { BalanceHero, BalanceHeroSkeleton } from "@/components/home/balance-hero";
 import { LimitsBar, LimitsBarSkeleton } from "@/components/home/limits-bar";
 import { QuickActions, QuickActionsSkeleton } from "@/components/home/quick-actions";
@@ -138,6 +138,7 @@ function AuthenticatedHome() {
 
   return (
     <div className="space-y-8">
+      <h1 className="sr-only">Home</h1>
       {hardError && wallet ? (
         <p className="text-caption text-warning" role="status">
           Some sections need a retry — use Try again below where shown.
@@ -179,11 +180,9 @@ function AuthenticatedHome() {
 }
 
 export function HomeScreen() {
-  const { isAuthenticated } = useAuth();
+  const { ready, isAuthenticated } = useSessionGate();
 
-  if (!isAuthenticated) {
-    return <GuestHome />;
-  }
-
+  if (!ready) return <HomeLoading />;
+  if (!isAuthenticated) return <GuestHome />;
   return <AuthenticatedHome />;
 }

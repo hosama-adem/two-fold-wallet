@@ -7,7 +7,7 @@ export default function WelcomePage() {
   return (
     <section className="flex min-h-[70dvh] flex-col justify-center space-y-8" aria-labelledby="welcome-title">
       <div className="space-y-3">
-        <p className="text-caption uppercase tracking-[0.16em] text-copper">Ethiopia · sandbox</p>
+        <p className="text-caption uppercase tracking-[0.16em] text-copper-ink">Ethiopia · sandbox</p>
         <h1 id="welcome-title" className="font-display text-display text-highland">
           Twofold
         </h1>
