@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 
+import type { components } from "@/api/schema";
 import { useAuth } from "@/components/auth/auth-provider";
 import { MoneyText } from "@/components/money/money-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, assertOk } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/problem";
+import { receiptShareText, receiptTimeline } from "@/lib/activity/receipt";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 
 type ReceiptScreenProps = {
   reference: string;
@@ -20,6 +23,7 @@ export function ReceiptScreen({ reference }: ReceiptScreenProps) {
   const { isAuthenticated, refresh } = useAuth();
   const [ready, setReady] = useState(isAuthenticated);
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -54,6 +58,24 @@ export function ReceiptScreen({ reference }: ReceiptScreenProps) {
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function shareReceipt(text: string) {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "Twofold receipt", text });
+        return;
+      } catch {
+        // User dismissed the sheet, or it is unavailable — fall back to copy.
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setShared(true);
+      window.setTimeout(() => setShared(false), 2000);
+    } catch {
+      setShared(false);
     }
   }
 
@@ -165,11 +187,22 @@ export function ReceiptScreen({ reference }: ReceiptScreenProps) {
           </Line>
         ) : null}
         <Line label="Reference">
-          <span className="font-mono text-body text-ink">{data.reference}</span>
+          <button
+            type="button"
+            onClick={() => void copyReference()}
+            className="font-mono text-body text-ink underline decoration-dotted underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {copied ? "Copied" : data.reference}
+          </button>
         </Line>
       </dl>
 
+      <ReceiptTimeline receipt={data} />
+
       <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => void shareReceipt(receiptShareText(data))}>
+          {shared ? "Copied" : "Share"}
+        </Button>
         <Button type="button" variant="outline" onClick={() => void copyReference()}>
           {copied ? "Copied" : "Copy reference"}
         </Button>
@@ -181,6 +214,47 @@ export function ReceiptScreen({ reference }: ReceiptScreenProps) {
         </Link>
       </div>
     </article>
+  );
+}
+
+function ReceiptTimeline({
+  receipt,
+}: {
+  receipt: components["schemas"]["Receipt"];
+}) {
+  const steps = receiptTimeline(receipt);
+  return (
+    <ol className="space-y-0" aria-label="Receipt timeline">
+      {steps.map((step, index) => (
+        <li key={step.id} className="flex gap-3">
+          <div className="flex w-5 flex-col items-center">
+            <span
+              className={cn(
+                "mt-1 h-2.5 w-2.5 rounded-full",
+                step.state === "done" && "bg-highland",
+                step.state === "current" && "bg-copper",
+                step.state === "failed" && "bg-danger",
+              )}
+              aria-hidden
+            />
+            {index < steps.length - 1 ? (
+              <span className="mt-1 w-px flex-1 bg-line" aria-hidden />
+            ) : null}
+          </div>
+          <div className={cn("pb-5", index === steps.length - 1 && "pb-0")}>
+            <p
+              className={cn(
+                "text-body font-semibold",
+                step.state === "failed" ? "text-danger" : "text-ink",
+              )}
+            >
+              {step.label}
+            </p>
+            <p className="text-caption text-ink-muted">{step.detail}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -34,6 +34,16 @@ async function handle(req: NextRequest, ctx: Ctx) {
     injectRefresh,
   });
 
+  // Non-JSON successes (CSV export) pass straight through with their headers.
+  const upstreamType = upstream.headers.get("content-type") ?? "";
+  if (upstream.ok && !upstreamType.includes("application/json")) {
+    const passthrough = new NextResponse(upstream.body, { status: upstream.status });
+    passthrough.headers.set("Content-Type", upstreamType || "application/octet-stream");
+    const disposition = upstream.headers.get("content-disposition");
+    if (disposition) passthrough.headers.set("Content-Disposition", disposition);
+    return passthrough;
+  }
+
   const result = await jsonFromUpstream(upstream);
   const res = NextResponse.json(result.body ?? null, { status: result.status });
 
