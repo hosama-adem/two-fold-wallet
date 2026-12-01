@@ -66,8 +66,8 @@ export function newIdempotencyKey(): string {
 
 type Saved = { fingerprint: string; key: string };
 
-function readSaved(store: AttemptStore): Saved | null {
-  const raw = store.get(STORAGE_KEY);
+function readSavedAt(store: AttemptStore, storageKey: string): Saved | null {
+  const raw = store.get(storageKey);
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -83,16 +83,20 @@ function readSaved(store: AttemptStore): Saved | null {
   }
 }
 
-export function createAttemptSession(store: AttemptStore, newId: () => string) {
+export function createAttemptSession(
+  store: AttemptStore,
+  newId: () => string,
+  storageKey: string = STORAGE_KEY,
+) {
   function ensure(fp: AttemptFingerprint): string {
     const fingerprint = fingerprintOf(fp);
-    const saved = readSaved(store);
+    const saved = readSavedAt(store, storageKey);
     if (saved && saved.fingerprint === fingerprint) return saved.key;
     const key = newId();
     if (!isUuidV4(key)) {
       throw new Error("Idempotency key must be a UUID v4.");
     }
-    store.set(STORAGE_KEY, JSON.stringify({ fingerprint, key } satisfies Saved));
+    store.set(storageKey, JSON.stringify({ fingerprint, key } satisfies Saved));
     return key;
   }
 
@@ -100,11 +104,11 @@ export function createAttemptSession(store: AttemptStore, newId: () => string) {
     ensure,
     /** Drop the stored key. The next ensure mints a new attempt. */
     rotate(fp: AttemptFingerprint): string {
-      store.remove(STORAGE_KEY);
+      store.remove(storageKey);
       return ensure(fp);
     },
     clear(): void {
-      store.remove(STORAGE_KEY);
+      store.remove(storageKey);
     },
   };
 }
