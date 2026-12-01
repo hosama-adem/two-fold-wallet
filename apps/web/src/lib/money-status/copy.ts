@@ -3,6 +3,8 @@
  * every non-final state includes a reason and a next step. Never a bare spinner.
  */
 
+import { simulatorFate } from "@/lib/money-status/simulator";
+
 export type TimelineTone = "pending" | "done" | "failed" | "neutral";
 
 export type StatusCopy = {
@@ -185,13 +187,12 @@ export function cashOutTimeline(status: string): TimelineStep[] {
 
 /** Demo hint: amount_minor suffixes drive the simulator (provider package). */
 export function topUpScenarioHint(amountMinor: number): string | null {
-  if (amountMinor <= 0) return null;
-  switch (amountMinor % 100) {
-    case 13:
+  switch (simulatorFate(amountMinor)) {
+    case "decline":
       return "Ends in .13 — the simulator will decline this top-up.";
-    case 77:
+    case "delay":
       return "Ends in .77 — the simulator delays, then succeeds.";
-    case 99:
+    case "silent":
       return "Ends in .99 — the simulator stays silent (stays pending).";
     default:
       return null;
