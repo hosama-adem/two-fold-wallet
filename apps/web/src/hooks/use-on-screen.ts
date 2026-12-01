@@ -1,15 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-/** Observe a sentinel element; true while it is within `rootMargin` of view. */
+/**
+ * Observe a sentinel element; true while it is within `rootMargin` of view.
+ * The node is state, not a ref read inside an effect: the sentinel often
+ * mounts after the first paint (once the list leaves its skeleton), and a
+ * ref read on that first effect would miss it forever.
+ */
 export function useOnScreen<T extends Element>(rootMargin = "320px") {
-  const ref = useRef<T | null>(null);
+  const [node, setNode] = useState<T | null>(null);
   const [onScreen, setOnScreen] = useState(false);
+  const ref = useCallback((element: T | null) => {
+    setNode(element);
+  }, []);
 
   useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setOnScreen(false);
+      return;
+    }
 
     const observer = new IntersectionObserver(
       ([entry]) => setOnScreen(Boolean(entry?.isIntersecting)),
@@ -17,7 +27,7 @@ export function useOnScreen<T extends Element>(rootMargin = "320px") {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [rootMargin]);
+  }, [node, rootMargin]);
 
   return { ref, onScreen };
 }
