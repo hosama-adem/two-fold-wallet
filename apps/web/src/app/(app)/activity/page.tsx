@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { ActivityScreen } from "@/components/activity/activity-screen";
+import { FlowSkeleton } from "@/components/money-status/auth-gate";
 
 export const metadata: Metadata = {
   title: "Activity",
@@ -6,13 +10,8 @@ export const metadata: Metadata = {
 
 export default function ActivityPage() {
   return (
-    <section className="space-y-3" aria-labelledby="activity-title">
-      <h1 id="activity-title" className="font-display text-title text-ink">
-        Activity
-      </h1>
-      <p className="text-body text-ink-muted">
-        Transfers, top-ups, and cash-outs will land here. History API wiring comes later this week.
-      </p>
-    </section>
+    <Suspense fallback={<FlowSkeleton label="Loading activity" />}>
+      <ActivityScreen />
+    </Suspense>
   );
 }
