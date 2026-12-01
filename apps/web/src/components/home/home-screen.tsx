@@ -9,6 +9,8 @@ import { QuickActions, QuickActionsSkeleton } from "@/components/home/quick-acti
 import { RecentActivity, RecentActivitySkeleton } from "@/components/home/recent-activity";
 import { Button } from "@/components/ui/button";
 import { useMe, useRecentTransactions, useWallets } from "@/hooks/use-home-data";
+import { useRequests } from "@/hooks/use-requests";
+import { pendingCount } from "@/lib/request/status";
 import { ApiError } from "@/lib/api/problem";
 
 function GuestHome() {
@@ -89,6 +91,8 @@ function AuthenticatedHome() {
   const wallets = useWallets(true);
   const me = useMe(true);
   const txns = useRecentTransactions(true);
+  const incoming = useRequests("incoming", true);
+  const waiting = pendingCount(incoming.data?.items ?? []);
 
   const loading = wallets.isLoading || me.isLoading || txns.isLoading;
   const wallet = wallets.data?.wallets[0];
@@ -131,7 +135,7 @@ function AuthenticatedHome() {
             Refresh
           </Button>
         </section>
-        <QuickActions />
+        <QuickActions waiting={waiting} />
       </div>
     );
   }
@@ -146,7 +150,7 @@ function AuthenticatedHome() {
       ) : null}
 
       <BalanceHero wallet={wallet} />
-      <QuickActions />
+      <QuickActions waiting={waiting} />
 
       {txns.isError ? (
         <HomeError

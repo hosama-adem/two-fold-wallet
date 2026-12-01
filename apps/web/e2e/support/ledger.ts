@@ -96,6 +96,19 @@ export type HandleResult = {
   headers?: Record<string, string>;
 };
 
+type LedgerRequest = {
+  id: string;
+  box: "incoming" | "outgoing";
+  amount_minor: number;
+  currency: string;
+  note?: string;
+  status: "pending" | "paid" | "declined" | "cancelled" | "expired";
+  expires_at: string;
+  created_at: string;
+  paid_transaction_id?: string;
+  counterparty: Counterparty;
+};
+
 type MoneyMove = {
   fate: SimulatorFate;
   reads: number;
@@ -117,10 +130,12 @@ export class SeededLedger {
   private topups = new Map<string, { topup: TopUp; move: MoneyMove }>();
   private withdrawals = new Map<string, { withdrawal: Withdrawal; move: MoneyMove }>();
   private replays = new Map<string, HandleResult>();
+  private requests: LedgerRequest[];
   private seq = HISTORY_COUNT;
 
   constructor() {
     this.history = seedHistory(Date.now());
+    this.requests = seedRequests(Date.now());
     this.destinations = [
       {
         id: DESTINATION_ID,
@@ -168,6 +183,16 @@ export class SeededLedger {
       return this.receipt(decodeURIComponent(path.slice("transactions/".length)));
     }
     if (method === "GET" && path === "transactions") return this.listTransactions(input.search);
+    if (method === "GET" && path === "requests") return this.listRequests(input.search);
+    if (method === "POST" && path === "requests") return this.createRequest(input.body);
+    const requestAction = /^requests\/([^/]+)\/(pay|decline|cancel)$/.exec(path);
+    if (requestAction && method === "POST") {
+      const id = decodeURIComponent(requestAction[1] ?? "");
+      const action = requestAction[2];
+      if (action === "pay") return this.payRequest(id, input);
+      if (action === "decline") return this.declineRequest(id);
+      if (action === "cancel") return this.cancelRequest(id);
+    }
 
     return problem(404, "not_found", `No e2e route for ${method} ${path}`);
   }
@@ -621,6 +646,160 @@ export class SeededLedger {
     this.seq += 1;
     return this.seq;
   }
+
+  private listRequests(search: URLSearchParams): HandleResult {
+    const box = search.get("box") === "outgoing" ? "outgoing" : "incoming";
+    const items = this.requests.filter((row) => row.box === box).map(toRequestView);
+    return json(200, { items });
+  }
+
+  private createRequest(body: unknown): HandleResult {
+    const rec = record(body);
+    const payer = str(rec.payer).trim().toLowerCase().replace(/^@/, "");
+    const self = payer === SEEDED_USER.phone.toLowerCase() || payer === SEEDED_USER.handle;
+    if (self) {
+      return problem(422, "validation_failed", "You cannot request money from yourself.");
+    }
+    const known = payer === RECIPIENT.phone.toLowerCase() || payer === RECIPIENT.handle;
+    if (!known) return problem(404, "not_found", "Check the phone number or @handle and search again.");
+    const amount = num(rec.amount_minor);
+    if (amount <= 0) return problem(422, "validation_failed", "Amount must be positive.");
+    const now = new Date();
+    const row: LedgerRequest = {
+      id: nextId(this.bump()),
+      box: "outgoing",
+      amount_minor: amount,
+      currency: "ETB",
+      status: "pending",
+      expires_at: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      created_at: now.toISOString(),
+      counterparty: {
+        display_name: RECIPIENT.displayName,
+        handle: RECIPIENT.handle,
+        phone_masked: RECIPIENT.phoneMasked,
+      },
+      ...(str(rec.note) ? { note: str(rec.note) } : {}),
+    };
+    this.requests = [row, ...this.requests];
+    return json(201, toRequestView(row));
+  }
+
+  private payRequest(id: string, input: HandleInput): HandleResult {
+    const key = input.headers["idempotency-key"] ?? "";
+    if (!key) return problem(400, "idempotency_key_required", "The send did not include an attempt id.");
+    const prior = this.replays.get(key);
+    if (prior) return prior;
+
+    const row = this.requests.find((item) => item.id === id && item.box === "incoming");
+    if (!row) return problem(404, "not_found", "This request is not in your inbox or outbox.");
+    if (row.status !== "pending") {
+      return problem(409, "request_not_pending", "This money request is no longer pending.");
+    }
+
+    const rec = record(input.body);
+    if (str(rec.pin) !== SEEDED_USER.pin) {
+      return problem(401, "invalid_pin", "That PIN is wrong.", { tries_remaining: 2 });
+    }
+    const fee = num(rec.expected_fee_minor);
+    if (fee !== TRANSFER_FEE_MINOR) {
+      return problem(
+        409,
+        "fee_changed",
+        `Fee changed: you expected ${fee} minor units but the fee is now ${TRANSFER_FEE_MINOR}.`,
+      );
+    }
+    const total = row.amount_minor + fee;
+    if (total > this.available) {
+      return problem(422, "insufficient_funds", "Your available balance does not cover the amount plus the fee.");
+    }
+
+    this.available -= total;
+    const item = this.pushHistory({
+      kind: "p2p",
+      status: "completed",
+      amount: row.amount_minor,
+      fee,
+      direction: "out",
+      signed: -row.amount_minor,
+      counterparty: row.counterparty,
+      ...(row.note ? { note: row.note } : {}),
+    });
+    row.status = "paid";
+    row.paid_transaction_id = item.id;
+    const result = json(200, {
+      request: toRequestView(row),
+      transaction: {
+        id: item.id,
+        reference: item.reference,
+        kind: item.kind,
+        status: item.status,
+        amount_minor: row.amount_minor,
+        fee_minor: fee,
+        currency: "ETB",
+        from_wallet_id: WALLET_ID,
+        to_wallet_id: RECIPIENT.id,
+        created_at: item.created_at,
+        completed_at: item.created_at,
+        idempotency_key: key,
+      },
+    });
+    this.replays.set(key, result);
+    return result;
+  }
+
+  private declineRequest(id: string): HandleResult {
+    const row = this.requests.find((item) => item.id === id && item.box === "incoming");
+    if (!row) return problem(404, "not_found", "This request is not in your inbox or outbox.");
+    if (row.status !== "pending") {
+      return problem(409, "request_not_pending", "This money request is no longer pending.");
+    }
+    row.status = "declined";
+    return json(200, toRequestView(row));
+  }
+
+  private cancelRequest(id: string): HandleResult {
+    const row = this.requests.find((item) => item.id === id && item.box === "outgoing");
+    if (!row) return problem(404, "not_found", "This request is not in your inbox or outbox.");
+    if (row.status !== "pending") {
+      return problem(409, "request_not_pending", "This money request is no longer pending.");
+    }
+    row.status = "cancelled";
+    return json(200, toRequestView(row));
+  }
+}
+
+function toRequestView(row: LedgerRequest) {
+  return {
+    id: row.id,
+    amount_minor: row.amount_minor,
+    currency: row.currency,
+    status: row.status,
+    expires_at: row.expires_at,
+    created_at: row.created_at,
+    counterparty: row.counterparty,
+    ...(row.note ? { note: row.note } : {}),
+    ...(row.paid_transaction_id ? { paid_transaction_id: row.paid_transaction_id } : {}),
+  };
+}
+
+function seedRequests(now: number): LedgerRequest[] {
+  return [
+    {
+      id: "00000000-0000-4000-8000-0000000000b1",
+      box: "incoming",
+      amount_minor: 2_000,
+      currency: "ETB",
+      note: "Coffee",
+      status: "pending",
+      expires_at: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      created_at: new Date(now).toISOString(),
+      counterparty: {
+        display_name: RECIPIENT.displayName,
+        handle: RECIPIENT.handle,
+        phone_masked: RECIPIENT.phoneMasked,
+      },
+    },
+  ];
 }
 
 function seedHistory(now: number): HistoryItem[] {

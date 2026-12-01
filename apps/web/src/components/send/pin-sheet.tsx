@@ -15,6 +15,7 @@ type PinSheetProps = {
   onBackspace: () => void;
   onClose: () => void;
   onDismissProblem: () => void;
+  closeLabel?: string;
 };
 
 const TABBABLE = [
@@ -42,6 +43,7 @@ export function PinSheet({
   onBackspace,
   onClose,
   onDismissProblem,
+  closeLabel = "Back to review",
 }: PinSheetProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -123,7 +125,7 @@ export function PinSheet({
           disabled={sending}
           className="text-caption font-semibold text-highland disabled:opacity-40"
         >
-          Back to review
+          {closeLabel}
         </button>
         <h2
           id="pin-title"

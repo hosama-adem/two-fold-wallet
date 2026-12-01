@@ -13,6 +13,8 @@ const guestRoutes = [
 const authedRoutes = [
   { path: "/", ready: "Available balance" },
   { path: "/send", ready: "Who are you paying?" },
+  { path: "/request", ready: "Who should pay you?" },
+  { path: "/requests", ready: "Requests" },
   { path: "/top-up", ready: "Choose a provider" },
   { path: "/cash-out", ready: "Where should it go?" },
   { path: "/activity", ready: "Activity" },

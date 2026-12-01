@@ -30,13 +30,13 @@ type Action =
 
 const ACTIONS: Action[] = [
   { id: "send", label: "Send", icon: ArrowUpRight, href: "/send" },
-  { id: "request", label: "Request", icon: ArrowDownLeft, soon: true },
+  { id: "request", label: "Request", icon: ArrowDownLeft, href: "/request" },
   { id: "topup", label: "Top up", icon: WalletCards, href: "/top-up" },
   { id: "cashout", label: "Cash out", icon: Banknote, href: "/cash-out" },
   { id: "scan", label: "Scan", icon: QrCode, soon: true },
 ];
 
-export function QuickActions({ className }: { className?: string }) {
+export function QuickActions({ className, waiting = 0 }: { className?: string; waiting?: number }) {
   return (
     <section className={cn("animate-fade-up space-y-3", className)} aria-labelledby="quick-actions-heading">
       <h2 id="quick-actions-heading" className="font-display text-headline text-ink">
@@ -80,6 +80,11 @@ export function QuickActions({ className }: { className?: string }) {
           );
         })}
       </ul>
+      {waiting > 0 ? (
+        <Link href="/requests" className="text-caption font-semibold text-highland">
+          {waiting === 1 ? "1 request waiting" : `${waiting} requests waiting`}
+        </Link>
+      ) : null}
     </section>
   );
 }
