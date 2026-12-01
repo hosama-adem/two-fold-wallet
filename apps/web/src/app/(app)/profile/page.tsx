@@ -3,10 +3,14 @@
 import Link from "next/link";
 
 import { useAuth } from "@/components/auth/auth-provider";
+import { FlowSkeleton, useSessionGate } from "@/components/money-status/auth-gate";
 import { Button } from "@/components/ui/button";
 
 export default function ProfilePage() {
-  const { isAuthenticated, logout } = useAuth();
+  const { logout } = useAuth();
+  const { ready, isAuthenticated } = useSessionGate();
+
+  if (!ready) return <FlowSkeleton label="Loading profile" />;
 
   return (
     <section className="space-y-4" aria-labelledby="profile-title">

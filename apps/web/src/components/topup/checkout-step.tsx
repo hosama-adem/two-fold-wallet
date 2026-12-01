@@ -17,7 +17,7 @@ export function CheckoutStep({ provider, providerRef, onReturn }: CheckoutStepPr
   return (
     <section className="animate-fade-up space-y-5" aria-labelledby="topup-title">
       <div className="space-y-1">
-        <p className="text-caption font-semibold uppercase tracking-[0.14em] text-copper">
+        <p className="text-caption font-semibold uppercase tracking-[0.14em] text-copper-ink">
           {providerLabel(provider)} checkout
         </p>
         <h1 id="topup-title" tabIndex={-1} className="font-display text-title text-ink outline-none">

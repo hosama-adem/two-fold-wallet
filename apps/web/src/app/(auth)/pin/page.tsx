@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { useAuth } from "@/components/auth/auth-provider";
 import { AuthCard } from "@/components/auth/auth-card";
+import { useSessionGate } from "@/components/money-status/auth-gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { setPinSchema, type SetPinValues } from "@/lib/auth/schemas";
 
 export default function SetPinPage() {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { ready, isAuthenticated } = useSessionGate();
   const [formError, setFormError] = useState<string | null>(null);
 
   const {
@@ -32,13 +32,14 @@ export default function SetPinPage() {
   });
 
   useEffect(() => {
+    if (!ready) return;
     if (!isAuthenticated) {
       router.replace("/login?next=/pin");
       return;
     }
     const pw = readSignupPassword();
     if (pw) setValue("password", pw);
-  }, [isAuthenticated, router, setValue]);
+  }, [ready, isAuthenticated, router, setValue]);
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
@@ -64,6 +65,14 @@ export default function SetPinPage() {
       setFormError("Could not set your PIN.");
     }
   });
+
+  if (!ready) {
+    return <p className="text-body text-ink-muted">Loading…</p>;
+  }
+
+  if (!isAuthenticated) {
+    return <p className="text-body text-ink-muted">Sending you to sign in…</p>;
+  }
 
   return (
     <AuthCard

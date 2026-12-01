@@ -18,6 +18,7 @@ const config: Config = {
         highland: "var(--highland)",
         "highland-deep": "var(--highland-deep)",
         copper: "var(--copper)",
+        "copper-ink": "var(--copper-ink)",
         success: "var(--success)",
         warning: "var(--warning)",
         danger: "var(--danger)",

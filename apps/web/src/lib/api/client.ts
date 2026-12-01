@@ -47,6 +47,18 @@ async function refreshAccessToken(): Promise<boolean> {
   return refreshInFlight;
 }
 
+const PIN_REJECTION = new Set(["invalid_pin", "pin_locked"]);
+
+/** A wrong PIN is a 401, but it is not an expired session. Refreshing would swallow it. */
+async function isPinRejection(response: Response): Promise<boolean> {
+  try {
+    const body = (await response.clone().json()) as { code?: unknown };
+    return typeof body.code === "string" && PIN_REJECTION.has(body.code);
+  } catch {
+    return false;
+  }
+}
+
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
     const token = getAccessToken();
@@ -56,7 +68,7 @@ const authMiddleware: Middleware = {
     return request;
   },
   async onResponse({ request, response }) {
-    if (response.status !== 401) {
+    if (response.status !== 401 || (await isPinRejection(response))) {
       return response;
     }
     // Avoid refresh loops on auth endpoints themselves.

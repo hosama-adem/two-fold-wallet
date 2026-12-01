@@ -39,7 +39,7 @@ export function BalanceHero({ wallet, className }: BalanceHeroProps) {
   return (
     <section
       className={cn(
-        "animate-fade-up relative overflow-hidden rounded-xl border border-line/60 p-5 text-primary-foreground shadow-sm",
+        "animate-fade-up relative overflow-hidden rounded-xl border border-line/60 bg-highland p-5 text-primary-foreground shadow-sm",
         "bg-gradient-to-br from-highland via-highland to-highland-deep",
         className,
       )}
@@ -56,7 +56,7 @@ export function BalanceHero({ wallet, className }: BalanceHeroProps) {
 
       <div className="relative flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <h2 id="balance-heading" className="text-caption uppercase tracking-[0.12em] text-white/75">
+          <h2 id="balance-heading" className="text-caption uppercase tracking-[0.12em] text-white">
             Available balance
           </h2>
           <MoneyText
@@ -80,12 +80,12 @@ export function BalanceHero({ wallet, className }: BalanceHeroProps) {
         </Button>
       </div>
 
-      <p className="relative mt-3 text-caption text-white/70">{subtitle}</p>
+      <p className="relative mt-3 text-caption text-white/90">{subtitle}</p>
 
       {(ledgerDiffers || hasHolds) && (
         <dl className="relative mt-4 grid grid-cols-2 gap-3 border-t border-white/15 pt-4">
           <div>
-            <dt className="text-caption text-white/65">Ledger</dt>
+            <dt className="text-caption text-white/90">Ledger</dt>
             <dd>
               <MoneyText
                 minor={wallet.ledger_balance_minor}
@@ -96,7 +96,7 @@ export function BalanceHero({ wallet, className }: BalanceHeroProps) {
             </dd>
           </div>
           <div>
-            <dt className="text-caption text-white/65">Holds</dt>
+            <dt className="text-caption text-white/90">Holds</dt>
             <dd>
               <MoneyText
                 minor={wallet.held_minor}

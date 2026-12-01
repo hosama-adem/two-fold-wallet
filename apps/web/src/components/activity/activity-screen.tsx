@@ -157,7 +157,7 @@ export function ActivityScreen() {
             </section>
           ))}
 
-          <div ref={sentinel.ref} aria-hidden className="h-px" />
+          <div ref={sentinel.ref} data-e2e="activity-more" aria-hidden className="h-px" />
 
           {isFetchingNextPage ? (
             <ul className="rounded-xl border border-line bg-surface px-4" aria-busy="true">

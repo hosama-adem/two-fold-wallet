@@ -327,7 +327,11 @@ export function CashOutFlow() {
       ) : null}
 
       {!shownProblem && (step === "review" || step === "pin") && destination ? (
-        <div className={step === "pin" ? "pointer-events-none opacity-40" : undefined} aria-hidden={step === "pin"}>
+        <div
+          className={step === "pin" ? "pointer-events-none opacity-40" : undefined}
+          aria-hidden={step === "pin" ? true : undefined}
+          inert={step === "pin"}
+        >
           <CashOutReviewStep
             destination={destination}
             amountMinor={amountMinor}
