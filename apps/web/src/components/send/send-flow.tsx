@@ -301,7 +301,7 @@ export function SendFlow() {
   return (
     <div className="space-y-5">
       {step !== "done" && !shownProblem ? <StepRail step={step} /> : null}
-      {step !== "recipient" && step !== "done" && !shownProblem ? (
+      {step !== "recipient" && step !== "done" && step !== "pin" && !shownProblem ? (
         <button type="button" onClick={onBack} className="text-caption font-semibold text-highland">
           Back
         </button>
@@ -362,7 +362,11 @@ export function SendFlow() {
       ) : null}
 
       {!shownProblem && (step === "review" || step === "pin") && recipient ? (
-        <div className={step === "pin" ? "pointer-events-none opacity-40" : undefined} aria-hidden={step === "pin"}>
+        <div
+          className={step === "pin" ? "pointer-events-none opacity-40" : undefined}
+          aria-hidden={step === "pin" ? true : undefined}
+          inert={step === "pin"}
+        >
           <ReviewStep
             recipient={recipient}
             currency={currency}
