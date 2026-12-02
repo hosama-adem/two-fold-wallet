@@ -19,6 +19,8 @@ const authedRoutes = [
   { path: "/cash-out", ready: "Where should it go?" },
   { path: "/activity", ready: "Activity" },
   { path: "/profile", ready: "Profile" },
+  { path: "/profile/pin", ready: "Change your PIN" },
+  { path: "/notifications", ready: "Notifications" },
   { path: "/pin", ready: "Set a transaction PIN" },
   { path: `/activity/${SEEDED_RECEIPT_REF}`, ready: "Receipt" },
 ] as const;
