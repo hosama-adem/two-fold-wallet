@@ -14,6 +14,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
 	"github.com/hosama-adem/twofold/backend/internal/kyc"
+	"github.com/hosama-adem/twofold/backend/internal/merchant"
 	"github.com/hosama-adem/twofold/backend/internal/moneyrequest"
 	"github.com/hosama-adem/twofold/backend/internal/notification"
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
@@ -41,6 +42,7 @@ type Options struct {
 	KYC           *kyc.Handler
 	History       *history.Handler
 	MoneyRequests *moneyrequest.Handler
+	Merchants     *merchant.Handler
 	Funding       *funding.Handler
 	Notifications *notification.Handler
 	// RequestTimeout overrides the per-request deadline. Zero keeps the
@@ -118,6 +120,9 @@ func (s *Server) routes(opts Options) {
 	}
 	if opts.MoneyRequests != nil {
 		opts.MoneyRequests.Mount(s.engine)
+	}
+	if opts.Merchants != nil {
+		opts.Merchants.Mount(s.engine)
 	}
 	if opts.Funding != nil {
 		opts.Funding.Mount(s.engine)

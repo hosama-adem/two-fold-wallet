@@ -27,6 +27,7 @@ tags:
   - name: Webhooks
   - name: KYC
   - name: Notifications
+  - name: Merchants
 security: []
 paths:
   /health:
@@ -953,6 +954,141 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+
+  /v1/merchants:
+    post:
+      tags: [Merchants]
+      summary: Open a merchant profile (KYC tier 2)
+      operationId: createMerchant
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantCreate"
+            example:
+              display_name: "Hawassa Buna"
+              category: food_drink
+      responses:
+        "201":
+          description: Merchant profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantProfile"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+
+  /v1/merchants/me/qr:
+    get:
+      tags: [Merchants]
+      summary: Signed QR payload for the caller's shop
+      description: >-
+        Without amount_minor the code is the static shop QR and the customer types
+        the amount. With amount_minor the code is fixed to that amount; changing it
+        breaks the signature.
+      operationId: getMerchantQR
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: amount_minor
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            exclusiveMinimum: 0
+      responses:
+        "200":
+          description: Signed payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantQR"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+
+  /v1/merchant-payments/preview:
+    post:
+      tags: [Merchants]
+      summary: Verify a QR or merchant code and price the payment (no money moves)
+      operationId: previewMerchantPayment
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantPaymentPreviewRequest"
+            example:
+              code: "7K2M-9QXA"
+              amount_minor: 30000
+      responses:
+        "200":
+          description: Quote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantPaymentPreview"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+
+  /v1/merchant-payments:
+    post:
+      tags: [Merchants]
+      summary: Pay a shop by QR or merchant code
+      description: The merchant fee is charged to the shop. The payer is debited exactly amount_minor.
+      operationId: createMerchantPayment
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantPaymentCreate"
+            example:
+              code: "7K2M-9QXA"
+              amount_minor: 30000
+              pin: "2468"
+      responses:
+        "201":
+          description: Payment completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantPaymentResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
           $ref: "#/components/responses/Problem"
         "422":
           $ref: "#/components/responses/Problem"
@@ -2038,3 +2174,139 @@ components:
           type: integer
           format: int64
           minimum: 0
+
+    MerchantCategory:
+      type: string
+      enum: [food_drink, grocery, retail, services, transport, other]
+
+    MerchantCreate:
+      type: object
+      required: [display_name]
+      additionalProperties: false
+      properties:
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        category:
+          $ref: "#/components/schemas/MerchantCategory"
+
+    MerchantProfile:
+      type: object
+      required: [id, display_name, category, code, status, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        category:
+          $ref: "#/components/schemas/MerchantCategory"
+        code:
+          type: string
+          description: Typed fallback for the QR, shown as XXXX-XXXX.
+          example: 7K2M-9QXA
+        status:
+          type: string
+          enum: [active, suspended]
+        created_at:
+          type: string
+          format: date-time
+
+    MerchantCard:
+      type: object
+      required: [display_name, category, code]
+      additionalProperties: false
+      properties:
+        display_name:
+          type: string
+        category:
+          $ref: "#/components/schemas/MerchantCategory"
+        code:
+          type: string
+
+    MerchantQR:
+      type: object
+      required: [merchant, payload, currency]
+      additionalProperties: false
+      properties:
+        merchant:
+          $ref: "#/components/schemas/MerchantProfile"
+        payload:
+          type: string
+          description: twofold://pay?m=<merchant_id>&a=<amount_minor?>&c=ETB&sig=<hmac>
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+
+    MerchantPaymentPreviewRequest:
+      type: object
+      additionalProperties: false
+      description: Send exactly one of payload (scanned) or code (typed).
+      properties:
+        payload:
+          type: string
+          maxLength: 512
+        code:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 0
+
+    MerchantPaymentPreview:
+      type: object
+      required: [merchant, amount_fixed, amount_minor, fee_minor, total_debit_minor, currency]
+      additionalProperties: false
+      properties:
+        merchant:
+          $ref: "#/components/schemas/MerchantCard"
+        amount_fixed:
+          type: boolean
+        amount_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+          description: Always 0. The merchant fee is charged to the shop.
+        total_debit_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+
+    MerchantPaymentCreate:
+      type: object
+      required: [pin]
+      additionalProperties: false
+      description: Send exactly one of payload or code. amount_minor is required for an open-amount code.
+      properties:
+        payload:
+          type: string
+          maxLength: 512
+        code:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 0
+        note:
+          type: string
+          maxLength: 140
+        pin:
+          type: string
+          pattern: "^[0-9]{4}$"
+
+    MerchantPaymentResult:
+      type: object
+      required: [merchant, transaction]
+      additionalProperties: false
+      properties:
+        merchant:
+          $ref: "#/components/schemas/MerchantCard"
+        transaction:
+          $ref: "#/components/schemas/Transaction"
