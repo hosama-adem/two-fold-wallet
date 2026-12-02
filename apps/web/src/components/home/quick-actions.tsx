@@ -33,7 +33,7 @@ const ACTIONS: Action[] = [
   { id: "request", label: "Request", icon: ArrowDownLeft, href: "/request" },
   { id: "topup", label: "Top up", icon: WalletCards, href: "/top-up" },
   { id: "cashout", label: "Cash out", icon: Banknote, href: "/cash-out" },
-  { id: "scan", label: "Scan", icon: QrCode, soon: true },
+  { id: "scan", label: "Scan", icon: QrCode, href: "/scan" },
 ];
 
 export function QuickActions({ className, waiting = 0 }: { className?: string; waiting?: number }) {
