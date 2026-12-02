@@ -109,6 +109,25 @@ type LedgerRequest = {
   counterparty: Counterparty;
 };
 
+type SeedNotice = {
+  id: string;
+  topic: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  created_at: string;
+  read_at?: string;
+};
+
+type SeedSession = {
+  id: string;
+  user_agent: string;
+  ip: string;
+  created_at: string;
+  expires_at: string;
+  current: boolean;
+};
+
 type MoneyMove = {
   fate: SimulatorFate;
   reads: number;
@@ -132,6 +151,37 @@ export class SeededLedger {
   private replays = new Map<string, HandleResult>();
   private requests: LedgerRequest[];
   private seq = HISTORY_COUNT;
+  /** Selam's transaction PIN. A change sends old_pin; the first set sends password. */
+  private pin: string = SEEDED_USER.pin;
+  private pinFails = 0;
+  private notices: SeedNotice[] = [
+    {
+      id: "00000000-0000-4000-8000-0000000000e1",
+      topic: "transfer.completed",
+      title: "Money received",
+      body: `You received 12.00 ETB. Ref ${SEEDED_RECEIPT_REF}.`,
+      data: { reference: SEEDED_RECEIPT_REF, amount_minor: 1200, currency: "ETB" },
+      created_at: "2026-12-02T09:00:00Z",
+    },
+  ];
+  private sessions: SeedSession[] = [
+    {
+      id: "00000000-0000-4000-8000-0000000000b1",
+      user_agent: "Mozilla/5.0 Chrome/120",
+      ip: "127.0.0.1",
+      created_at: "2026-12-02T08:00:00Z",
+      expires_at: "2026-12-09T08:00:00Z",
+      current: true,
+    },
+    {
+      id: "00000000-0000-4000-8000-0000000000b2",
+      user_agent: "Mozilla/5.0 Firefox/121",
+      ip: "196.188.0.12",
+      created_at: "2026-11-20T08:00:00Z",
+      expires_at: "2026-12-20T08:00:00Z",
+      current: false,
+    },
+  ];
 
   constructor() {
     this.history = seedHistory(Date.now());
@@ -158,7 +208,7 @@ export class SeededLedger {
     }
     if (method === "PUT" && path === "me/pin") {
       if (!this.authed(input.headers)) return unauthorized();
-      return json(200, { message: "PIN saved" });
+      return this.changePin(input.body);
     }
 
     if (!this.authed(input.headers)) return unauthorized();
@@ -193,8 +243,93 @@ export class SeededLedger {
       if (action === "decline") return this.declineRequest(id);
       if (action === "cancel") return this.cancelRequest(id);
     }
+    if (method === "GET" && path === "notifications") return this.listNotices();
+    const noticeRead = /^notifications\/([^/]+)\/read$/.exec(path);
+    if (method === "POST" && noticeRead) {
+      return this.markNotice(decodeURIComponent(noticeRead[1] ?? ""));
+    }
+    if (method === "GET" && path === "me/sessions") return this.listSessions();
+    if (method === "DELETE" && path.startsWith("me/sessions/")) {
+      return this.revokeSession(decodeURIComponent(path.slice("me/sessions/".length)));
+    }
 
     return problem(404, "not_found", `No e2e route for ${method} ${path}`);
+  }
+
+  private changePin(body: unknown): HandleResult {
+    const rec = record(body);
+    const next = str(rec.pin);
+    if (!/^\d{4}$/.test(next)) {
+      return problem(422, "validation_failed", "PIN must be 4 digits.");
+    }
+    const old = str(rec.old_pin);
+    const password = str(rec.password);
+    if (old) {
+      if (this.pinFails >= 5) {
+        return problem(403, "pin_locked", "Too many wrong PINs. Changing it is paused until the lock lifts.");
+      }
+      if (old !== this.pin) {
+        this.pinFails += 1;
+        if (this.pinFails >= 5) {
+          return problem(403, "pin_locked", "Too many wrong PINs. Changing it is paused until the lock lifts.");
+        }
+        return problem(401, "invalid_pin", "That PIN is wrong.", {
+          tries_remaining: 5 - this.pinFails,
+        });
+      }
+      if (old === next) {
+        return problem(422, "validation_failed", "New PIN must be different from the current PIN.");
+      }
+      this.pin = next;
+      this.pinFails = 0;
+      return json(200, { message: "PIN changed." });
+    }
+    if (password) {
+      this.pin = next;
+      return json(200, { message: "PIN saved" });
+    }
+    return problem(422, "validation_failed", "Current PIN is required to change PIN.");
+  }
+
+  private listNotices(): HandleResult {
+    return json(200, {
+      items: this.notices.map((notice) => ({
+        id: notice.id,
+        topic: notice.topic,
+        title: notice.title,
+        body: notice.body,
+        data: notice.data,
+        created_at: notice.created_at,
+        ...(notice.read_at ? { read_at: notice.read_at } : {}),
+      })),
+      unread_count: this.notices.filter((notice) => !notice.read_at).length,
+    });
+  }
+
+  private markNotice(id: string): HandleResult {
+    const notice = this.notices.find((item) => item.id === id);
+    if (!notice) return problem(404, "not_found", "Notification not found.");
+    if (!notice.read_at) notice.read_at = new Date().toISOString();
+    return json(200, {
+      id: notice.id,
+      topic: notice.topic,
+      title: notice.title,
+      body: notice.body,
+      data: notice.data,
+      created_at: notice.created_at,
+      read_at: notice.read_at,
+    });
+  }
+
+  private listSessions(): HandleResult {
+    return json(200, { sessions: this.sessions });
+  }
+
+  private revokeSession(id: string): HandleResult {
+    const index = this.sessions.findIndex((session) => session.id === id);
+    if (index < 0) return problem(404, "not_found", "Session not found.");
+    this.sessions.splice(index, 1);
+    return { status: 204, contentType: "text/plain", body: "" };
   }
 
   private login(body: unknown): HandleResult {
