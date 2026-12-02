@@ -98,6 +98,18 @@ type KycSubmission struct {
 	CreatedAt    time.Time       `json:"created_at"`
 }
 
+type Merchant struct {
+	ID          uuid.UUID `json:"id"`
+	UserID      uuid.UUID `json:"user_id"`
+	DisplayName string    `json:"display_name"`
+	Category    string    `json:"category"`
+	Code        string    `json:"code"`
+	QrSecret    []byte    `json:"qr_secret"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type MoneyRequest struct {
 	ID                uuid.UUID  `json:"id"`
 	RequesterID       uuid.UUID  `json:"requester_id"`
