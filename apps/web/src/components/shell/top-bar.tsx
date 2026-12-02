@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { NotificationBell } from "@/components/shell/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export function TopBar() {
@@ -12,7 +13,10 @@ export function TopBar() {
         >
           Twofold
         </Link>
-        <ThemeToggle />
+        <div className="flex items-center gap-1">
+          <NotificationBell />
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );
