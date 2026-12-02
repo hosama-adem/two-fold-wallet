@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	kindP2P           = "p2p"
-	statusPending     = "pending"
+	kindP2P             = "p2p"
+	kindMerchantPayment = "merchant_payment"
+	statusPending       = "pending"
 	statusCompleted   = "completed"
 	actorUser         = "user"
 	maxNoteRunes      = 140
@@ -129,6 +130,40 @@ type resolvedRecipient struct {
 	PhoneE164   string
 }
 
+// MerchantPayment is a customer paying a shop (FR-MER-3). The payer is debited
+// exactly AmountMinor; the merchant fee comes out of the shop's side.
+type MerchantPayment struct {
+	PayerUserID    uuid.UUID
+	MerchantUserID uuid.UUID
+	AmountMinor    int64
+	Currency       string
+	Note           string
+	IdempotencyKey string
+}
+
+// feeSide says whose wallet the fee leaves.
+type feeSide int
+
+const (
+	feeFromSender feeSide = iota
+	feeFromRecipient
+)
+
+// movement is one wallet-to-wallet post. P2P and merchant payments share the
+// locking, limits, reference, events, and outbox; they differ in kind and in
+// who carries the fee.
+type movement struct {
+	kind           string
+	senderUserID   uuid.UUID
+	recipient      resolvedRecipient
+	amountMinor    int64
+	feeMinor       int64
+	feeFrom        feeSide
+	currency       string
+	note           string
+	idempotencyKey string
+}
+
 // Preview returns amount, fee, total debit, and recipient display — and moves
 // nothing (FR-TRF-2).
 func (s *Service) Preview(ctx context.Context, in PreviewRequest) (PreviewResult, error) {
@@ -214,7 +249,7 @@ func (s *Service) Transfer(ctx context.Context, in Request) (Result, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	out, err := s.transferOnTx(ctx, tx, in, recipient, feeMinor)
+	out, err := s.moveOnTx(ctx, tx, p2pMovement(in, recipient, feeMinor))
 	if err != nil {
 		return Result{}, err
 	}
@@ -222,6 +257,75 @@ func (s *Service) Transfer(ctx context.Context, in Request) (Result, error) {
 		return Result{}, err
 	}
 	return out, nil
+}
+
+// MerchantPay posts a merchant_payment from a customer to a shop's wallet.
+//
+// The merchant fee is priced from fee_rules with the *merchant's* tier and is
+// debited from the merchant inside the same journal, so the payer's total is
+// the amount on the QR and nothing more (FR-MER-3, PRD §7.3). The payer still
+// passes the usual outgoing tier caps; the shop still passes max-balance.
+func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, error) {
+	if s.pool == nil {
+		return Result{}, httpx.Internal("Transfer store is not configured.")
+	}
+	if err := validateMerchantPayment(in); err != nil {
+		return Result{}, err
+	}
+	if in.MerchantUserID == in.PayerUserID {
+		return Result{}, errSelfTransfer()
+	}
+
+	recipient, err := lookupRecipientByID(ctx, transferdb.New(s.pool), in.MerchantUserID)
+	if err != nil {
+		return Result{}, err
+	}
+	feeMinor, err := s.fees.ForAmount(ctx, in.MerchantUserID, kindMerchantPayment, in.AmountMinor)
+	if err != nil {
+		return Result{}, err
+	}
+	if feeMinor >= in.AmountMinor {
+		return Result{}, httpx.ValidationFailed("Amount is too small to cover the merchant fee.")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	out, err := s.moveOnTx(ctx, tx, movement{
+		kind:           kindMerchantPayment,
+		senderUserID:   in.PayerUserID,
+		recipient:      recipient,
+		amountMinor:    in.AmountMinor,
+		feeMinor:       feeMinor,
+		feeFrom:        feeFromRecipient,
+		currency:       in.Currency,
+		note:           in.Note,
+		idempotencyKey: in.IdempotencyKey,
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, err
+	}
+	return out, nil
+}
+
+func p2pMovement(in Request, recipient resolvedRecipient, feeMinor int64) movement {
+	return movement{
+		kind:           kindP2P,
+		senderUserID:   in.SenderUserID,
+		recipient:      recipient,
+		amountMinor:    in.AmountMinor,
+		feeMinor:       feeMinor,
+		feeFrom:        feeFromSender,
+		currency:       in.Currency,
+		note:           in.Note,
+		idempotencyKey: in.IdempotencyKey,
+	}
 }
 
 // TransferInTx is Transfer on a caller-owned transaction. Money requests use it
@@ -253,21 +357,16 @@ func (s *Service) TransferInTx(ctx context.Context, tx pgx.Tx, in Request) (Resu
 		return Result{}, errFeeChanged(in.ExpectedFeeMinor, feeMinor)
 	}
 
-	return s.transferOnTx(ctx, tx, in, recipient, feeMinor)
+	return s.moveOnTx(ctx, tx, p2pMovement(in, recipient, feeMinor))
 }
 
-func (s *Service) transferOnTx(
-	ctx context.Context,
-	tx pgx.Tx,
-	in Request,
-	recipient resolvedRecipient,
-	feeMinor int64,
-) (Result, error) {
+func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result, error) {
 	q := transferdb.New(tx)
+	recipient := mv.recipient
 
 	fromWallet, err := q.GetWalletByUserCurrency(ctx, transferdb.GetWalletByUserCurrencyParams{
-		UserID:   in.SenderUserID,
-		Currency: in.Currency,
+		UserID:   mv.senderUserID,
+		Currency: mv.currency,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -277,7 +376,7 @@ func (s *Service) transferOnTx(
 	}
 	toWallet, err := q.GetWalletByUserCurrency(ctx, transferdb.GetWalletByUserCurrencyParams{
 		UserID:   recipient.UserID,
-		Currency: in.Currency,
+		Currency: mv.currency,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -300,15 +399,18 @@ func (s *Service) transferOnTx(
 		return Result{}, err
 	}
 
-	debitTotal := in.AmountMinor + feeMinor
+	debitTotal, creditNet := mv.amountMinor+mv.feeMinor, mv.amountMinor
+	if mv.feeFrom == feeFromRecipient {
+		debitTotal, creditNet = mv.amountMinor, mv.amountMinor-mv.feeMinor
+	}
 	if from.AvailableMinor < debitTotal {
-		return Result{}, errInsufficientFunds(from.AvailableMinor, debitTotal, in.Currency)
+		return Result{}, errInsufficientFunds(from.AvailableMinor, debitTotal, mv.currency)
 	}
 
-	if err := limit.Check(ctx, tx, in.SenderUserID, kindP2P, in.AmountMinor); err != nil {
+	if err := limit.Check(ctx, tx, mv.senderUserID, mv.kind, mv.amountMinor); err != nil {
 		return Result{}, err
 	}
-	if err := limit.CheckReceive(ctx, tx, to.UserID, to.LedgerBalanceMinor, in.AmountMinor); err != nil {
+	if err := limit.CheckReceive(ctx, tx, to.UserID, to.LedgerBalanceMinor, creditNet); err != nil {
 		return Result{}, err
 	}
 
@@ -322,29 +424,30 @@ func (s *Service) transferOnTx(
 	}
 
 	var note *string
-	if in.Note != "" {
-		n := in.Note
+	if mv.note != "" {
+		n := mv.note
 		note = &n
 	}
 	var idem *string
-	if in.IdempotencyKey != "" {
-		k := in.IdempotencyKey
+	if mv.idempotencyKey != "" {
+		k := mv.idempotencyKey
 		idem = &k
 	}
+	senderID := mv.senderUserID
 	fromID := from.WalletID
 	toID := to.WalletID
 
 	if _, err := q.InsertTransaction(ctx, transferdb.InsertTransactionParams{
 		ID:              txID,
 		Reference:       ref,
-		Kind:            kindP2P,
+		Kind:            mv.kind,
 		Status:          statusPending,
-		InitiatorUserID: &in.SenderUserID,
+		InitiatorUserID: &senderID,
 		FromWalletID:    &fromID,
 		ToWalletID:      &toID,
-		AmountMinor:     in.AmountMinor,
-		FeeMinor:        feeMinor,
-		Currency:        in.Currency,
+		AmountMinor:     mv.amountMinor,
+		FeeMinor:        mv.feeMinor,
+		Currency:        mv.currency,
 		Note:            note,
 		IdempotencyKey:  idem,
 	}); err != nil {
@@ -355,14 +458,21 @@ func (s *Service) transferOnTx(
 	if err != nil {
 		return Result{}, err
 	}
-	journal, err := buildP2PJournal(from.AccountID, to.AccountID, feeAccountID, in.AmountMinor, feeMinor, in.Currency)
+	var journal ledger.Journal
+	description := "P2P " + ref
+	if mv.feeFrom == feeFromRecipient {
+		journal, err = buildMerchantJournal(from.AccountID, to.AccountID, feeAccountID, mv.amountMinor, mv.feeMinor, mv.currency)
+		description = "Merchant " + ref
+	} else {
+		journal, err = buildP2PJournal(from.AccountID, to.AccountID, feeAccountID, mv.amountMinor, mv.feeMinor, mv.currency)
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	journal = journal.WithTransactionID(txID).WithDescription("P2P " + ref)
+	journal = journal.WithTransactionID(txID).WithDescription(description)
 	if _, err := ledger.Post(ctx, tx, journal); err != nil {
 		if errors.Is(err, ledger.ErrNegativeBalance) {
-			return Result{}, errInsufficientFunds(from.AvailableMinor, debitTotal, in.Currency)
+			return Result{}, errInsufficientFunds(from.AvailableMinor, debitTotal, mv.currency)
 		}
 		return Result{}, err
 	}
@@ -439,6 +549,22 @@ func validateRequest(in Request) error {
 	}
 	if in.ExpectedFeeMinor < 0 || in.ExpectedFeeMinor > ledger.MaxAmountMinor {
 		return httpx.ValidationFailed("expected_fee_minor must be zero or a positive amount within limits.")
+	}
+	if utf8.RuneCountInString(in.Note) > maxNoteRunes {
+		return httpx.ValidationFailed("Note must be at most 140 characters.")
+	}
+	return nil
+}
+
+func validateMerchantPayment(in MerchantPayment) error {
+	if in.PayerUserID == uuid.Nil || in.MerchantUserID == uuid.Nil {
+		return httpx.ValidationFailed("User id is required.")
+	}
+	if in.Currency != ledger.CurrencyETB {
+		return httpx.ValidationFailed("Currency must be ETB.")
+	}
+	if in.AmountMinor <= 0 || in.AmountMinor > ledger.MaxAmountMinor {
+		return httpx.ValidationFailed("Amount must be a positive amount within limits.")
 	}
 	if utf8.RuneCountInString(in.Note) > maxNoteRunes {
 		return httpx.ValidationFailed("Note must be at most 140 characters.")
@@ -622,6 +748,51 @@ func buildP2PJournal(fromAccount, toAccount, feeAccount uuid.UUID, amount, feeMi
 		return ledger.Journal{}, err
 	}
 	return ledger.NewJournal(ledger.KindP2P, []ledger.Line{debit, creditRecv, creditFee})
+}
+
+// buildMerchantJournal matches PRD §7.3 "Merchant pay 300, merchant fee 3":
+//
+//	Debit payer 300 / Credit merchant 300
+//	Debit merchant 3 / Credit fee_revenue 3
+//
+// The sale is credited before the fee is debited, so the merchant's last
+// posting carries the balance the receipt shows.
+func buildMerchantJournal(payerAccount, merchantAccount, feeAccount uuid.UUID, amount, feeMinor int64, currency string) (ledger.Journal, error) {
+	if feeMinor < 0 || feeMinor >= amount {
+		return ledger.Journal{}, httpx.Internal("Merchant fee must be below the amount.")
+	}
+	sale, err := ledger.NewMoney(amount, currency)
+	if err != nil {
+		return ledger.Journal{}, httpx.ValidationFailed("Amount must be a positive amount within limits.")
+	}
+	debitPayer, err := ledger.NewLine(payerAccount, ledger.Debit, sale)
+	if err != nil {
+		return ledger.Journal{}, err
+	}
+	creditMerchant, err := ledger.NewLine(merchantAccount, ledger.Credit, sale)
+	if err != nil {
+		return ledger.Journal{}, err
+	}
+	lines := []ledger.Line{debitPayer, creditMerchant}
+	if feeMinor > 0 {
+		if feeAccount == uuid.Nil {
+			return ledger.Journal{}, httpx.Internal("Fee revenue account is not configured.")
+		}
+		feeMoney, err := ledger.NewMoney(feeMinor, currency)
+		if err != nil {
+			return ledger.Journal{}, httpx.ValidationFailed("Fee must be a positive amount within limits.")
+		}
+		debitMerchant, err := ledger.NewLine(merchantAccount, ledger.Debit, feeMoney)
+		if err != nil {
+			return ledger.Journal{}, err
+		}
+		creditFee, err := ledger.NewLine(feeAccount, ledger.Credit, feeMoney)
+		if err != nil {
+			return ledger.Journal{}, err
+		}
+		lines = append(lines, debitMerchant, creditFee)
+	}
+	return ledger.NewJournal(ledger.KindMerchantPayment, lines)
 }
 
 func feeRevenueAccountID(ctx context.Context, tx pgx.Tx) (uuid.UUID, error) {

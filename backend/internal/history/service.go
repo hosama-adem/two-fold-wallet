@@ -28,6 +28,8 @@ const (
 	dirOut     = "out"
 	dirNeutral = "neutral"
 
+	kindMerchantPayment = "merchant_payment"
+
 	notFoundDetail = "Transaction not found."
 )
 
@@ -263,7 +265,7 @@ func (s *Service) Receipt(ctx context.Context, userID uuid.UUID, reference strin
 		CreatedAt:      v.CreatedAt.UTC(),
 		CreatedAtAddis: v.CreatedAt.In(addisLocation).Format(time.RFC3339),
 		AmountMinor:    v.AmountMinor,
-		FeeMinor:       v.FeeMinor,
+		FeeMinor:       visibleFee(dir, v),
 		Currency:       v.Currency,
 		Status:         v.Status,
 		Kind:           v.Kind,
@@ -441,7 +443,7 @@ func csvRow(v txView, dir string, bal *int64) []string {
 		v.Status,
 		dir,
 		strconv.FormatInt(v.AmountMinor, 10),
-		strconv.FormatInt(v.FeeMinor, 10),
+		strconv.FormatInt(visibleFee(dir, v), 10),
 		v.Currency,
 		counterpartyLabel(dir, v),
 		note,
@@ -457,7 +459,7 @@ func buildItem(userID uuid.UUID, v txView) HistoryItem {
 		Kind:              v.Kind,
 		Status:            v.Status,
 		AmountMinor:       v.AmountMinor,
-		FeeMinor:          v.FeeMinor,
+		FeeMinor:          visibleFee(dir, v),
 		Currency:          v.Currency,
 		Note:              v.Note,
 		FromWalletID:      v.FromWalletID,
@@ -485,13 +487,27 @@ func direction(userID uuid.UUID, v txView) string {
 	}
 }
 
-// signedAmount is negative for money leaving the caller (amount + fee) and
-// positive for money arriving (amount). Neutral rows carry no sign.
+// visibleFee is fee_minor as the caller should read it. Merchant payments
+// charge the shop, not the payer (FR-MER-3), so the payer's row shows none.
+func visibleFee(dir string, v txView) int64 {
+	if v.Kind == kindMerchantPayment && dir == dirOut {
+		return 0
+	}
+	return v.FeeMinor
+}
+
+// signedAmount is what moved in the caller's wallet: negative for money
+// leaving (amount plus any fee the sender carried) and positive for money
+// arriving (amount, less the fee when the receiving shop carried it).
+// Neutral rows carry no sign.
 func signedAmount(dir string, v txView) int64 {
 	switch dir {
 	case dirOut:
-		return -(v.AmountMinor + v.FeeMinor)
+		return -(v.AmountMinor + visibleFee(dir, v))
 	case dirIn:
+		if v.Kind == kindMerchantPayment {
+			return v.AmountMinor - v.FeeMinor
+		}
 		return v.AmountMinor
 	default:
 		return 0
