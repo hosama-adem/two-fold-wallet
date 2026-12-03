@@ -319,3 +319,153 @@ SET status = $2,
     updated_at = $5
 WHERE id = $1
 RETURNING *;
+
+-- name: SearchTransactions :many
+-- Newest first, one page at a time. The term matches part of a reference,
+-- the transaction id, or the person on either side (name, @handle, phone).
+-- Every other filter narrows the result.
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.created_at,
+    t.completed_at,
+    t.from_wallet_id,
+    fu.id AS from_user_id,
+    fu.display_name AS from_name,
+    t.to_wallet_id,
+    tu.id AS to_user_id,
+    tu.display_name AS to_name
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN users fu ON fu.id = fw.user_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+LEFT JOIN users tu ON tu.id = tw.user_id
+WHERE (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status)::text)
+  AND (sqlc.narg(kind)::text IS NULL OR t.kind = sqlc.narg(kind)::text)
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR t.created_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(until_at)::timestamptz IS NULL OR t.created_at < sqlc.narg(until_at)::timestamptz)
+  AND (
+      sqlc.narg(user_id)::uuid IS NULL
+      OR t.initiator_user_id = sqlc.narg(user_id)::uuid
+      OR fw.user_id = sqlc.narg(user_id)::uuid
+      OR tw.user_id = sqlc.narg(user_id)::uuid
+  )
+  AND (
+      sqlc.arg(term)::text = ''
+      OR t.reference ILIKE '%' || sqlc.arg(term)::text || '%'
+      OR t.id = sqlc.narg(txn_id)::uuid
+      OR fu.display_name ILIKE '%' || sqlc.arg(term)::text || '%'
+      OR tu.display_name ILIKE '%' || sqlc.arg(term)::text || '%'
+      OR fu.handle::text ILIKE sqlc.arg(term)::text || '%'
+      OR tu.handle::text ILIKE sqlc.arg(term)::text || '%'
+      OR (
+          sqlc.arg(digits)::text <> ''
+          AND (
+              fu.phone_e164::text LIKE '%' || sqlc.arg(digits)::text || '%'
+              OR tu.phone_e164::text LIKE '%' || sqlc.arg(digits)::text || '%'
+          )
+      )
+  )
+  AND (
+      sqlc.narg(cursor_at)::timestamptz IS NULL
+      OR (t.created_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid)
+  )
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetTransactionDetail :one
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.note,
+    t.created_at,
+    t.completed_at,
+    t.from_wallet_id,
+    fu.id AS from_user_id,
+    fu.display_name AS from_name,
+    t.to_wallet_id,
+    tu.id AS to_user_id,
+    tu.display_name AS to_name,
+    t.initiator_user_id,
+    iu.display_name AS initiator_name
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN users fu ON fu.id = fw.user_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+LEFT JOIN users tu ON tu.id = tw.user_id
+LEFT JOIN users iu ON iu.id = t.initiator_user_id
+WHERE t.id = $1;
+
+-- name: ListTransactionJournals :many
+-- The original journal and any reversal of it share the transaction id.
+SELECT
+    j.id,
+    j.kind,
+    j.description,
+    j.reverses_journal_id,
+    j.created_at
+FROM journal_entries j
+WHERE j.transaction_id = $1
+ORDER BY j.created_at, j.id;
+
+-- name: ListJournalLines :many
+-- Debits first, then credits, as a journal is read.
+SELECT
+    p.id,
+    p.journal_id,
+    p.account_id,
+    a.code AS account_code,
+    a.type AS account_type,
+    p.direction,
+    p.amount_minor,
+    p.currency,
+    p.balance_after_minor,
+    u.id AS owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM postings p
+JOIN accounts a ON a.id = p.account_id
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE p.journal_id = ANY(sqlc.arg(journal_ids)::uuid[])
+ORDER BY p.journal_id, (p.direction = 'credit'), p.created_at, p.id;
+
+-- name: GetTransactionProviderPayment :one
+-- The raw provider payload stays out: it can carry the payer's details.
+SELECT
+    id,
+    provider,
+    direction,
+    provider_ref,
+    status,
+    amount_minor,
+    currency,
+    created_at,
+    updated_at
+FROM provider_payments
+WHERE transaction_id = $1;
+
+-- name: LatestIntegrityReport :one
+SELECT * FROM integrity_reports
+WHERE kind = $1
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+
+-- name: ListIntegrityReports :many
+SELECT * FROM integrity_reports
+ORDER BY created_at DESC, id DESC
+LIMIT $1;
+
+-- name: GetIntegrityReport :one
+SELECT * FROM integrity_reports
+WHERE id = $1;

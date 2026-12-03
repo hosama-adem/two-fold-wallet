@@ -1024,3 +1024,15 @@ CREATE INDEX users_display_name_trgm_idx
 
 CREATE INDEX users_phone_trgm_idx
     ON users USING gin ((phone_e164::text) gin_trgm_ops);
+
+-- Transaction explorer search indexes (migration 00026).
+CREATE INDEX transactions_from_wallet_created_idx
+    ON transactions (from_wallet_id, created_at DESC, id DESC)
+    WHERE from_wallet_id IS NOT NULL;
+
+CREATE INDEX transactions_to_wallet_created_idx
+    ON transactions (to_wallet_id, created_at DESC, id DESC)
+    WHERE to_wallet_id IS NOT NULL;
+
+CREATE INDEX transactions_reference_trgm_idx
+    ON transactions USING gin (reference gin_trgm_ops);

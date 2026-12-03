@@ -264,6 +264,29 @@ func (q *Queries) GetCustomer(ctx context.Context, id uuid.UUID) (GetCustomerRow
 	return i, err
 }
 
+const getIntegrityReport = `-- name: GetIntegrityReport :one
+SELECT id, kind, status, started_at, finished_at, accounts_checked, mismatches, provider, report_date, created_at FROM integrity_reports
+WHERE id = $1
+`
+
+func (q *Queries) GetIntegrityReport(ctx context.Context, id uuid.UUID) (IntegrityReport, error) {
+	row := q.db.QueryRow(ctx, getIntegrityReport, id)
+	var i IntegrityReport
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.AccountsChecked,
+		&i.Mismatches,
+		&i.Provider,
+		&i.ReportDate,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getStaffByEmail = `-- name: GetStaffByEmail :one
 SELECT id, email, display_name, password_hash, role, status, totp_secret, totp_nonce, totp_enrolled_at, totp_pending_secret, totp_pending_nonce, totp_last_step, failed_attempts, locked_until, created_at, updated_at FROM staff_users
 WHERE email = $1
@@ -342,6 +365,127 @@ func (q *Queries) GetStaffSession(ctx context.Context, id uuid.UUID) (StaffSessi
 	return i, err
 }
 
+const getTransactionDetail = `-- name: GetTransactionDetail :one
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.note,
+    t.created_at,
+    t.completed_at,
+    t.from_wallet_id,
+    fu.id AS from_user_id,
+    fu.display_name AS from_name,
+    t.to_wallet_id,
+    tu.id AS to_user_id,
+    tu.display_name AS to_name,
+    t.initiator_user_id,
+    iu.display_name AS initiator_name
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN users fu ON fu.id = fw.user_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+LEFT JOIN users tu ON tu.id = tw.user_id
+LEFT JOIN users iu ON iu.id = t.initiator_user_id
+WHERE t.id = $1
+`
+
+type GetTransactionDetailRow struct {
+	ID              uuid.UUID  `json:"id"`
+	Reference       string     `json:"reference"`
+	Kind            string     `json:"kind"`
+	Status          string     `json:"status"`
+	AmountMinor     int64      `json:"amount_minor"`
+	FeeMinor        int64      `json:"fee_minor"`
+	Currency        string     `json:"currency"`
+	Note            *string    `json:"note"`
+	CreatedAt       time.Time  `json:"created_at"`
+	CompletedAt     *time.Time `json:"completed_at"`
+	FromWalletID    *uuid.UUID `json:"from_wallet_id"`
+	FromUserID      *uuid.UUID `json:"from_user_id"`
+	FromName        *string    `json:"from_name"`
+	ToWalletID      *uuid.UUID `json:"to_wallet_id"`
+	ToUserID        *uuid.UUID `json:"to_user_id"`
+	ToName          *string    `json:"to_name"`
+	InitiatorUserID *uuid.UUID `json:"initiator_user_id"`
+	InitiatorName   *string    `json:"initiator_name"`
+}
+
+func (q *Queries) GetTransactionDetail(ctx context.Context, id uuid.UUID) (GetTransactionDetailRow, error) {
+	row := q.db.QueryRow(ctx, getTransactionDetail, id)
+	var i GetTransactionDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Kind,
+		&i.Status,
+		&i.AmountMinor,
+		&i.FeeMinor,
+		&i.Currency,
+		&i.Note,
+		&i.CreatedAt,
+		&i.CompletedAt,
+		&i.FromWalletID,
+		&i.FromUserID,
+		&i.FromName,
+		&i.ToWalletID,
+		&i.ToUserID,
+		&i.ToName,
+		&i.InitiatorUserID,
+		&i.InitiatorName,
+	)
+	return i, err
+}
+
+const getTransactionProviderPayment = `-- name: GetTransactionProviderPayment :one
+SELECT
+    id,
+    provider,
+    direction,
+    provider_ref,
+    status,
+    amount_minor,
+    currency,
+    created_at,
+    updated_at
+FROM provider_payments
+WHERE transaction_id = $1
+`
+
+type GetTransactionProviderPaymentRow struct {
+	ID          uuid.UUID `json:"id"`
+	Provider    string    `json:"provider"`
+	Direction   string    `json:"direction"`
+	ProviderRef string    `json:"provider_ref"`
+	Status      string    `json:"status"`
+	AmountMinor int64     `json:"amount_minor"`
+	Currency    string    `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// The raw provider payload stays out: it can carry the payer's details.
+func (q *Queries) GetTransactionProviderPayment(ctx context.Context, transactionID uuid.UUID) (GetTransactionProviderPaymentRow, error) {
+	row := q.db.QueryRow(ctx, getTransactionProviderPayment, transactionID)
+	var i GetTransactionProviderPaymentRow
+	err := row.Scan(
+		&i.ID,
+		&i.Provider,
+		&i.Direction,
+		&i.ProviderRef,
+		&i.Status,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertStaff = `-- name: InsertStaff :one
 INSERT INTO staff_users (
     id,
@@ -393,6 +537,31 @@ func (q *Queries) InsertStaff(ctx context.Context, arg InsertStaffParams) (Staff
 		&i.LockedUntil,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const latestIntegrityReport = `-- name: LatestIntegrityReport :one
+SELECT id, kind, status, started_at, finished_at, accounts_checked, mismatches, provider, report_date, created_at FROM integrity_reports
+WHERE kind = $1
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) LatestIntegrityReport(ctx context.Context, kind string) (IntegrityReport, error) {
+	row := q.db.QueryRow(ctx, latestIntegrityReport, kind)
+	var i IntegrityReport
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Status,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.AccountsChecked,
+		&i.Mismatches,
+		&i.Provider,
+		&i.ReportDate,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -638,6 +807,114 @@ func (q *Queries) ListCustomerWallets(ctx context.Context, userID uuid.UUID) ([]
 	return items, nil
 }
 
+const listIntegrityReports = `-- name: ListIntegrityReports :many
+SELECT id, kind, status, started_at, finished_at, accounts_checked, mismatches, provider, report_date, created_at FROM integrity_reports
+ORDER BY created_at DESC, id DESC
+LIMIT $1
+`
+
+func (q *Queries) ListIntegrityReports(ctx context.Context, limit int32) ([]IntegrityReport, error) {
+	rows, err := q.db.Query(ctx, listIntegrityReports, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IntegrityReport{}
+	for rows.Next() {
+		var i IntegrityReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Status,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.AccountsChecked,
+			&i.Mismatches,
+			&i.Provider,
+			&i.ReportDate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournalLines = `-- name: ListJournalLines :many
+SELECT
+    p.id,
+    p.journal_id,
+    p.account_id,
+    a.code AS account_code,
+    a.type AS account_type,
+    p.direction,
+    p.amount_minor,
+    p.currency,
+    p.balance_after_minor,
+    u.id AS owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM postings p
+JOIN accounts a ON a.id = p.account_id
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE p.journal_id = ANY($1::uuid[])
+ORDER BY p.journal_id, (p.direction = 'credit'), p.created_at, p.id
+`
+
+type ListJournalLinesRow struct {
+	ID                uuid.UUID  `json:"id"`
+	JournalID         uuid.UUID  `json:"journal_id"`
+	AccountID         uuid.UUID  `json:"account_id"`
+	AccountCode       string     `json:"account_code"`
+	AccountType       string     `json:"account_type"`
+	Direction         string     `json:"direction"`
+	AmountMinor       int64      `json:"amount_minor"`
+	Currency          string     `json:"currency"`
+	BalanceAfterMinor int64      `json:"balance_after_minor"`
+	OwnerUserID       *uuid.UUID `json:"owner_user_id"`
+	OwnerName         *string    `json:"owner_name"`
+	MerchantName      *string    `json:"merchant_name"`
+}
+
+// Debits first, then credits, as a journal is read.
+func (q *Queries) ListJournalLines(ctx context.Context, journalIds []uuid.UUID) ([]ListJournalLinesRow, error) {
+	rows, err := q.db.Query(ctx, listJournalLines, journalIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListJournalLinesRow{}
+	for rows.Next() {
+		var i ListJournalLinesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.JournalID,
+			&i.AccountID,
+			&i.AccountCode,
+			&i.AccountType,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.BalanceAfterMinor,
+			&i.OwnerUserID,
+			&i.OwnerName,
+			&i.MerchantName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKYCDecided = `-- name: ListKYCDecided :many
 SELECT
     k.id,
@@ -859,6 +1136,53 @@ func (q *Queries) ListStaff(ctx context.Context) ([]StaffUser, error) {
 	return items, nil
 }
 
+const listTransactionJournals = `-- name: ListTransactionJournals :many
+SELECT
+    j.id,
+    j.kind,
+    j.description,
+    j.reverses_journal_id,
+    j.created_at
+FROM journal_entries j
+WHERE j.transaction_id = $1
+ORDER BY j.created_at, j.id
+`
+
+type ListTransactionJournalsRow struct {
+	ID                uuid.UUID  `json:"id"`
+	Kind              string     `json:"kind"`
+	Description       *string    `json:"description"`
+	ReversesJournalID *uuid.UUID `json:"reverses_journal_id"`
+	CreatedAt         time.Time  `json:"created_at"`
+}
+
+// The original journal and any reversal of it share the transaction id.
+func (q *Queries) ListTransactionJournals(ctx context.Context, transactionID *uuid.UUID) ([]ListTransactionJournalsRow, error) {
+	rows, err := q.db.Query(ctx, listTransactionJournals, transactionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTransactionJournalsRow{}
+	for rows.Next() {
+		var i ListTransactionJournalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Description,
+			&i.ReversesJournalID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockCustomerTier = `-- name: LockCustomerTier :one
 SELECT kyc_tier FROM users
 WHERE id = $1
@@ -1058,6 +1382,145 @@ func (q *Queries) SearchCustomers(ctx context.Context, arg SearchCustomersParams
 			&i.Status,
 			&i.CreatedAt,
 			&i.Frozen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchTransactions = `-- name: SearchTransactions :many
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.created_at,
+    t.completed_at,
+    t.from_wallet_id,
+    fu.id AS from_user_id,
+    fu.display_name AS from_name,
+    t.to_wallet_id,
+    tu.id AS to_user_id,
+    tu.display_name AS to_name
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN users fu ON fu.id = fw.user_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+LEFT JOIN users tu ON tu.id = tw.user_id
+WHERE ($1::text IS NULL OR t.status = $1::text)
+  AND ($2::text IS NULL OR t.kind = $2::text)
+  AND ($3::timestamptz IS NULL OR t.created_at >= $3::timestamptz)
+  AND ($4::timestamptz IS NULL OR t.created_at < $4::timestamptz)
+  AND (
+      $5::uuid IS NULL
+      OR t.initiator_user_id = $5::uuid
+      OR fw.user_id = $5::uuid
+      OR tw.user_id = $5::uuid
+  )
+  AND (
+      $6::text = ''
+      OR t.reference ILIKE '%' || $6::text || '%'
+      OR t.id = $7::uuid
+      OR fu.display_name ILIKE '%' || $6::text || '%'
+      OR tu.display_name ILIKE '%' || $6::text || '%'
+      OR fu.handle::text ILIKE $6::text || '%'
+      OR tu.handle::text ILIKE $6::text || '%'
+      OR (
+          $8::text <> ''
+          AND (
+              fu.phone_e164::text LIKE '%' || $8::text || '%'
+              OR tu.phone_e164::text LIKE '%' || $8::text || '%'
+          )
+      )
+  )
+  AND (
+      $9::timestamptz IS NULL
+      OR (t.created_at, t.id) < ($9::timestamptz, $10::uuid)
+  )
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT $11
+`
+
+type SearchTransactionsParams struct {
+	Status   *string    `json:"status"`
+	Kind     *string    `json:"kind"`
+	FromAt   *time.Time `json:"from_at"`
+	UntilAt  *time.Time `json:"until_at"`
+	UserID   *uuid.UUID `json:"user_id"`
+	Term     string     `json:"term"`
+	TxnID    *uuid.UUID `json:"txn_id"`
+	Digits   string     `json:"digits"`
+	CursorAt *time.Time `json:"cursor_at"`
+	CursorID *uuid.UUID `json:"cursor_id"`
+	RowLimit int32      `json:"row_limit"`
+}
+
+type SearchTransactionsRow struct {
+	ID           uuid.UUID  `json:"id"`
+	Reference    string     `json:"reference"`
+	Kind         string     `json:"kind"`
+	Status       string     `json:"status"`
+	AmountMinor  int64      `json:"amount_minor"`
+	FeeMinor     int64      `json:"fee_minor"`
+	Currency     string     `json:"currency"`
+	CreatedAt    time.Time  `json:"created_at"`
+	CompletedAt  *time.Time `json:"completed_at"`
+	FromWalletID *uuid.UUID `json:"from_wallet_id"`
+	FromUserID   *uuid.UUID `json:"from_user_id"`
+	FromName     *string    `json:"from_name"`
+	ToWalletID   *uuid.UUID `json:"to_wallet_id"`
+	ToUserID     *uuid.UUID `json:"to_user_id"`
+	ToName       *string    `json:"to_name"`
+}
+
+// Newest first, one page at a time. The term matches part of a reference,
+// the transaction id, or the person on either side (name, @handle, phone).
+// Every other filter narrows the result.
+func (q *Queries) SearchTransactions(ctx context.Context, arg SearchTransactionsParams) ([]SearchTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, searchTransactions,
+		arg.Status,
+		arg.Kind,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.UserID,
+		arg.Term,
+		arg.TxnID,
+		arg.Digits,
+		arg.CursorAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchTransactionsRow{}
+	for rows.Next() {
+		var i SearchTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reference,
+			&i.Kind,
+			&i.Status,
+			&i.AmountMinor,
+			&i.FeeMinor,
+			&i.Currency,
+			&i.CreatedAt,
+			&i.CompletedAt,
+			&i.FromWalletID,
+			&i.FromUserID,
+			&i.FromName,
+			&i.ToWalletID,
+			&i.ToUserID,
+			&i.ToName,
 		); err != nil {
 			return nil, err
 		}
