@@ -112,3 +112,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: pending cash needs a timeline with a reason and a next step, then polling with backoff that stops the moment the status is final — a bare spinner is not a product.
 - Surprised: a declined cash-out is not “lost money”; the hold reverses and available balance comes back, so the failed screen has to say refunded in plain words.
+
+## feat: merchant profiles and QR payments
+
+- Learned: a QR is only a string, so trust comes from the signature, not the camera — each shop signs `m`, `a`, and `c` with its own HMAC key, and the API answers one `invalid_qr` whether the merchant id, the amount, or the signature was changed.
+- Surprised: the fee belongs to the shop, so the payer's history shows no fee and the shop sees the sale less 1%. The journal credits the sale before debiting the fee so the receipt balance is the final one.

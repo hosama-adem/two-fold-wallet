@@ -567,6 +567,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a merchant profile (KYC tier 2) */
+        post: operations["createMerchant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/me/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signed QR payload for the caller's shop
+         * @description Without amount_minor the code is the static shop QR and the customer types the amount. With amount_minor the code is fixed to that amount; changing it breaks the signature.
+         */
+        get: operations["getMerchantQR"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchant-payments/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify a QR or merchant code and price the payment (no money moves) */
+        post: operations["previewMerchantPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchant-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay a shop by QR or merchant code
+         * @description The merchant fee is charged to the shop. The payer is debited exactly amount_minor.
+         */
+        post: operations["createMerchantPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1036,6 +1110,74 @@ export interface components {
             items: components["schemas"]["Notification"][];
             /** Format: int64 */
             unread_count: number;
+        };
+        /** @enum {string} */
+        MerchantCategory: "food_drink" | "grocery" | "retail" | "services" | "transport" | "other";
+        MerchantCreate: {
+            display_name: string;
+            category?: components["schemas"]["MerchantCategory"];
+        };
+        MerchantProfile: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            category: components["schemas"]["MerchantCategory"];
+            /**
+             * @description Typed fallback for the QR, shown as XXXX-XXXX.
+             * @example 7K2M-9QXA
+             */
+            code: string;
+            /** @enum {string} */
+            status: "active" | "suspended";
+            /** Format: date-time */
+            created_at: string;
+        };
+        MerchantCard: {
+            display_name: string;
+            category: components["schemas"]["MerchantCategory"];
+            code: string;
+        };
+        MerchantQR: {
+            merchant: components["schemas"]["MerchantProfile"];
+            /** @description twofold://pay?m=<merchant_id>&a=<amount_minor?>&c=ETB&sig=<hmac> */
+            payload: string;
+            /** Format: int64 */
+            amount_minor?: number;
+            currency: string;
+        };
+        /** @description Send exactly one of payload (scanned) or code (typed). */
+        MerchantPaymentPreviewRequest: {
+            payload?: string;
+            code?: string;
+            /** Format: int64 */
+            amount_minor?: number;
+        };
+        MerchantPaymentPreview: {
+            merchant: components["schemas"]["MerchantCard"];
+            amount_fixed: boolean;
+            /** Format: int64 */
+            amount_minor: number;
+            /**
+             * Format: int64
+             * @description Always 0. The merchant fee is charged to the shop.
+             */
+            fee_minor: number;
+            /** Format: int64 */
+            total_debit_minor: number;
+            currency: string;
+        };
+        /** @description Send exactly one of payload or code. amount_minor is required for an open-amount code. */
+        MerchantPaymentCreate: {
+            payload?: string;
+            code?: string;
+            /** Format: int64 */
+            amount_minor?: number;
+            note?: string;
+            pin: string;
+        };
+        MerchantPaymentResult: {
+            merchant: components["schemas"]["MerchantCard"];
+            transaction: components["schemas"]["Transaction"];
         };
     };
     responses: {
@@ -2035,6 +2177,141 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createMerchant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "display_name": "Hawassa Buna",
+                 *       "category": "food_drink"
+                 *     }
+                 */
+                "application/json": components["schemas"]["MerchantCreate"];
+            };
+        };
+        responses: {
+            /** @description Merchant profile */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantProfile"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getMerchantQR: {
+        parameters: {
+            query?: {
+                amount_minor?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantQR"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    previewMerchantPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "code": "7K2M-9QXA",
+                 *       "amount_minor": 30000
+                 *     }
+                 */
+                "application/json": components["schemas"]["MerchantPaymentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Quote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantPaymentPreview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createMerchantPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description UUID v4. Replays with the same key and body return the first response.
+                 * @example 550e8400-e29b-41d4-a716-446655440000
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "code": "7K2M-9QXA",
+                 *       "amount_minor": 30000,
+                 *       "pin": "2468"
+                 *     }
+                 */
+                "application/json": components["schemas"]["MerchantPaymentCreate"];
+            };
+        };
+        responses: {
+            /** @description Payment completed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantPaymentResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
         };
     };

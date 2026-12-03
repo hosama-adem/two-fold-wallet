@@ -139,6 +139,10 @@ export function ProfileScreen() {
         Change PIN
       </Link>
 
+      <Link href="/merchant" className="flex text-body font-semibold text-highland">
+        My shop QR
+      </Link>
+
       <div className="space-y-3">
         <h2 className="font-display text-headline text-ink">Devices</h2>
         {sessionError ? (

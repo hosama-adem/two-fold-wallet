@@ -14,6 +14,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/idempotency"
 	"github.com/hosama-adem/twofold/backend/internal/kyc"
 	"github.com/hosama-adem/twofold/backend/internal/limit"
+	"github.com/hosama-adem/twofold/backend/internal/merchant"
 	"github.com/hosama-adem/twofold/backend/internal/moneyrequest"
 	"github.com/hosama-adem/twofold/backend/internal/notification"
 	"github.com/hosama-adem/twofold/backend/internal/pin"
@@ -114,6 +115,13 @@ func run() int {
 		idempotency.Middleware(idemStore, auth.UserIDFromContext),
 		auth.UserIDFromContext,
 	)
+	merchantHandler := merchant.NewHandler(
+		merchant.NewService(pool, transfers),
+		pins,
+		authHandler.RequireAccess(),
+		idempotency.Middleware(idemStore, auth.UserIDFromContext),
+		auth.UserIDFromContext,
+	)
 	notificationHandler := notification.NewHandler(
 		notification.NewService(pool),
 		authHandler.RequireAccess(),
@@ -149,6 +157,7 @@ func run() int {
 		KYC:           kycHandler,
 		History:       historyHandler,
 		MoneyRequests: moneyRequestHandler,
+		Merchants:     merchantHandler,
 		Funding:       fundingHandler,
 		Notifications: notificationHandler,
 	})

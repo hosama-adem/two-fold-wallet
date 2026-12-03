@@ -903,3 +903,29 @@ CREATE INDEX integrity_reports_open_idx
     ON integrity_reports (status, created_at DESC)
     WHERE status <> 'ok';
 
+
+-- Merchants (FR-MER, migration 00023). The merchant fee rule lives in the
+-- migration seed, not in this snapshot.
+CREATE TABLE merchants (
+    id            UUID PRIMARY KEY,
+    user_id       UUID NOT NULL REFERENCES users (id),
+    display_name  TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    code          TEXT NOT NULL,
+    qr_secret     BYTEA NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'active',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT merchants_user_unique UNIQUE (user_id),
+    CONSTRAINT merchants_code_unique UNIQUE (code),
+    CONSTRAINT merchants_code_format CHECK (code ~ '^[0-9A-HJKMNP-TV-Z]{8}$'),
+    CONSTRAINT merchants_display_name_length CHECK (
+        length(btrim(display_name)) BETWEEN 2 AND 60
+    ),
+    CONSTRAINT merchants_category_known CHECK (
+        category IN ('food_drink', 'grocery', 'retail', 'services', 'transport', 'other')
+    ),
+    CONSTRAINT merchants_qr_secret_length CHECK (octet_length(qr_secret) = 32),
+    CONSTRAINT merchants_status_known CHECK (status IN ('active', 'suspended'))
+);
