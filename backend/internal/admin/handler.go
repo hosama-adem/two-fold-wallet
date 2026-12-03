@@ -60,6 +60,12 @@ func (h *Handler) Mount(e *gin.Engine) {
 
 	staff.POST("/wallets/:id/freeze", RequirePermission(PermUsersFreeze), h.FreezeWallet)
 	staff.POST("/wallets/:id/unfreeze", RequirePermission(PermUsersFreeze), h.UnfreezeWallet)
+
+	staff.GET("/transactions", RequirePermission(PermLedgerRead), h.SearchTransactions)
+	staff.GET("/transactions/:id", RequirePermission(PermLedgerRead), h.GetTransaction)
+
+	staff.GET("/integrity", RequirePermission(PermReportsRead), h.IntegrityOverview)
+	staff.POST("/integrity/checks", RequirePermission(PermReportsRead), h.RunCheck)
 }
 
 // RequireStaff admits a valid console access token for an active, enrolled
@@ -281,6 +287,68 @@ func (h *Handler) UnfreezeWallet(c *gin.Context) {
 	}
 	p, _ := PrincipalFromContext(c)
 	out, err := h.svc.UnfreezeWallet(c.Request.Context(), p, id, in, meta(c))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// SearchTransactions handles GET /admin/v1/transactions.
+func (h *Handler) SearchTransactions(c *gin.Context) {
+	page, err := h.svc.SearchTransactions(c.Request.Context(), TransactionFilter{
+		Q:      c.Query("q"),
+		UserID: c.Query("user_id"),
+		Status: c.Query("status"),
+		Kind:   c.Query("kind"),
+		From:   c.Query("from"),
+		To:     c.Query("to"),
+		Cursor: c.Query("cursor"),
+	})
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
+}
+
+// GetTransaction handles GET /admin/v1/transactions/:id.
+func (h *Handler) GetTransaction(c *gin.Context) {
+	id, ok := pathID(c, transactionNotFound())
+	if !ok {
+		return
+	}
+	out, err := h.svc.GetTransaction(c.Request.Context(), id)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// IntegrityOverview handles GET /admin/v1/integrity.
+func (h *Handler) IntegrityOverview(c *gin.Context) {
+	out, err := h.svc.IntegrityOverview(c.Request.Context())
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// RunCheck handles POST /admin/v1/integrity/checks. A drift run reads every
+// account, so each staff member gets the same small bucket as sign-in.
+func (h *Handler) RunCheck(c *gin.Context) {
+	var in CheckInput
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	if !h.allow(c, "integrity_check", "staff:"+p.StaffID.String()) {
+		return
+	}
+	out, err := h.svc.RunCheck(c.Request.Context(), p, in, meta(c))
 	if err != nil {
 		httpx.WriteError(c, err)
 		return

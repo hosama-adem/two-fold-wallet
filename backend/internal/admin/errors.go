@@ -22,6 +22,8 @@ const (
 	CodeWalletClosed       = "wallet_closed"
 	CodeWalletNotFrozen    = "wallet_not_frozen"
 	CodeWalletFrozen       = "wallet_already_frozen"
+	CodeCheckUnavailable   = "check_unavailable"
+	CodeCheckFailed        = "check_failed"
 )
 
 // ErrAdminExists stops the bootstrap command once an admin is already active.
@@ -80,4 +82,14 @@ func walletNotFrozen() *httpx.Error {
 
 func walletAlreadyFrozen() *httpx.Error {
 	return httpx.New(http.StatusConflict, CodeWalletFrozen, "Conflict", "This wallet is already frozen that way.")
+}
+
+func checkUnavailable(kind string) *httpx.Error {
+	return httpx.New(http.StatusServiceUnavailable, CodeCheckUnavailable, "Service Unavailable",
+		fmt.Sprintf("The %s check cannot run from this server. It still runs on the nightly schedule.", kind))
+}
+
+func checkFailed() *httpx.Error {
+	return httpx.New(http.StatusServiceUnavailable, CodeCheckFailed, "Service Unavailable",
+		"The check could not start or write its report. Try again in a minute.")
 }

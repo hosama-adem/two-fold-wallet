@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Account struct {
@@ -73,7 +72,7 @@ type IntegrityReport struct {
 	AccountsChecked int32           `json:"accounts_checked"`
 	Mismatches      json.RawMessage `json:"mismatches"`
 	Provider        *string         `json:"provider"`
-	ReportDate      pgtype.Date     `json:"report_date"`
+	ReportDate      *time.Time      `json:"report_date"`
 	CreatedAt       time.Time       `json:"created_at"`
 }
 

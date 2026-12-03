@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BadgeCheck, Check, Search } from "lucide-react";
+import { ArrowRight, BadgeCheck, BookOpen, Check, Scale, Search } from "lucide-react";
 import Link from "next/link";
 
 import { useStaff } from "@/components/shell/use-staff";
@@ -12,6 +12,8 @@ export default function OverviewPage() {
   const { data: staff } = useStaff();
   const canReview = staff?.permissions.includes("kyc.review") ?? false;
   const canSearch = staff?.permissions.includes("users.read") ?? false;
+  const canLedger = staff?.permissions.includes("ledger.read") ?? false;
+  const canReports = staff?.permissions.includes("reports.read") ?? false;
   const waiting = useQuery({ queryKey: ["kyc", "waiting"], queryFn: () => listKyc("waiting"), enabled: canReview });
   if (!staff) return null;
   const firstName = staff.display_name.split(/\s+/)[0] ?? staff.display_name;
@@ -27,6 +29,27 @@ export default function OverviewPage() {
           shows only what this role can do.
         </p>
       </header>
+
+      {canLedger || canReports ? (
+        <section aria-label="The books" className="grid gap-4 sm:grid-cols-2">
+          {canLedger ? (
+            <ShortcutCard
+              href="/transactions"
+              icon={<BookOpen aria-hidden className="h-5 w-5" />}
+              title="Open a payment"
+              body="Reference, person, status, or day. See both sides of its journal."
+            />
+          ) : null}
+          {canReports ? (
+            <ShortcutCard
+              href="/integrity"
+              icon={<Scale aria-hidden className="h-5 w-5" />}
+              title="Do the books balance?"
+              body="Latest drift and settlement reports. Run a check now."
+            />
+          ) : null}
+        </section>
+      ) : null}
 
       {canSearch || canReview ? (
         <section aria-label="Start here" className="grid gap-4 sm:grid-cols-2">
@@ -111,5 +134,21 @@ export default function OverviewPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function ShortcutCard({ href, icon, title, body }: { href: string; icon: React.ReactNode; title: string; body: string }) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-center gap-4 rounded-lg border border-line bg-surface p-5 transition-colors hover:border-highland/50"
+    >
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-highland/10 text-highland">{icon}</span>
+      <span className="flex-1">
+        <span className="block text-headline text-ink">{title}</span>
+        <span className="text-caption text-ink-muted">{body}</span>
+      </span>
+      <ArrowRight aria-hidden className="h-5 w-5 text-ink-muted transition-transform group-hover:translate-x-0.5" />
+    </Link>
   );
 }

@@ -15,6 +15,18 @@ export type KycItem = components["schemas"]["KycItem"];
 export type KycDecision = components["schemas"]["KycDecision"];
 export type WalletFreeze = components["schemas"]["WalletFreeze"];
 export type KycQueue = "waiting" | "decided";
+export type TransactionPage = components["schemas"]["TransactionPage"];
+export type TransactionSummary = components["schemas"]["TransactionSummary"];
+export type TransactionDetail = components["schemas"]["TransactionDetail"];
+export type Journal = components["schemas"]["Journal"];
+export type JournalLine = components["schemas"]["JournalLine"];
+export type ProviderPayment = components["schemas"]["ProviderPayment"];
+export type IntegrityOverview = components["schemas"]["IntegrityOverview"];
+export type IntegrityReport = components["schemas"]["IntegrityReport"];
+export type IntegrityReportSummary = components["schemas"]["IntegrityReportSummary"];
+export type IntegrityKind = components["schemas"]["IntegrityKind"];
+export type CheckRun = components["schemas"]["CheckRun"];
+export type TransactionQuery = NonNullable<paths["/admin/v1/transactions"]["get"]["parameters"]["query"]>;
 
 /** What the browser sees of a session: the token stays in the httpOnly cookie. */
 export type SignedIn = { expires_in: number; staff: StaffProfile };
@@ -102,4 +114,20 @@ export async function freezeWallet(id: string, mode: "debit" | "full", reason: s
 
 export async function unfreezeWallet(id: string, reason: string): Promise<WalletFreeze> {
   return unwrap(await api.POST("/admin/v1/wallets/{id}/unfreeze", { params: { path: { id } }, body: { reason } }));
+}
+
+export async function searchTransactions(query: TransactionQuery): Promise<TransactionPage> {
+  return unwrap(await api.GET("/admin/v1/transactions", { params: { query } }));
+}
+
+export async function getTransaction(id: string): Promise<TransactionDetail> {
+  return unwrap(await api.GET("/admin/v1/transactions/{id}", { params: { path: { id } } }));
+}
+
+export async function getIntegrity(): Promise<IntegrityOverview> {
+  return unwrap(await api.GET("/admin/v1/integrity"));
+}
+
+export async function runCheck(kind: IntegrityKind): Promise<CheckRun> {
+  return unwrap(await api.POST("/admin/v1/integrity/checks", { body: { kind } }));
 }

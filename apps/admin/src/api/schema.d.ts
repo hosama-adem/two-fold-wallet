@@ -258,6 +258,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find transactions by reference, person, status, kind, and day (ledger.read)
+         * @description Newest first, 50 per page. `q` matches part of a reference, the
+         *     transaction id, or the person on either side (name, @handle, any part
+         *     of a phone number). Every other parameter narrows the result. `from`
+         *     and `to` are Addis Ababa calendar days and both are inclusive. Pass
+         *     `next_cursor` back as `cursor` for the next page.
+         */
+        get: operations["searchTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/transactions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One transaction, both sides of the book, and the provider payment (ledger.read)
+         * @description Every journal posted for the transaction, including a reversal. Each
+         *     journal lists its lines in a debit and a credit column with the
+         *     column totals. `net_minor` is debits minus credits and is zero in a
+         *     balanced journal; the database refuses any other.
+         */
+        get: operations["getTransaction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest drift and settlement reports and recent history (reports.read)
+         * @description Drift compares every cached balance with the sum of its postings and
+         *     all debits with all credits. Settlement compares the provider's daily
+         *     file with our provider payments. Both only write reports; neither
+         *     changes a balance.
+         */
+        get: operations["getIntegrity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/integrity/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a drift or settlement check now (reports.read)
+         * @description Runs the same job the nightly schedule runs and returns the report it
+         *     wrote, even when the run itself failed (status `error`). The run is
+         *     audited. `503 check_unavailable` means this server cannot run that
+         *     check (no provider configured for settlement).
+         */
+        post: operations["runIntegrityCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -551,6 +644,224 @@ export interface components {
             frozen_reason: string | null;
             /** Format: date-time */
             updated_at: string;
+            /** Format: uuid */
+            audit_id: string;
+        };
+        /** @enum {string} */
+        TransactionStatus: "pending" | "processing" | "needs_review" | "completed" | "failed" | "reversed" | "expired" | "cancelled";
+        /** @enum {string} */
+        TransactionKind: "p2p" | "top_up" | "cash_out" | "merchant_payment" | "money_request" | "adjustment";
+        TxParty: {
+            /** Format: uuid */
+            user_id: string;
+            display_name: string;
+            /** Format: uuid */
+            wallet_id: string;
+        };
+        TransactionSummary: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            kind: components["schemas"]["TransactionKind"];
+            status: components["schemas"]["TransactionStatus"];
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int64 */
+            fee_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            /** @description The wallet the money left. Empty for a top-up. */
+            from: components["schemas"]["TxParty"] | null;
+            /** @description The wallet the money reached. Empty for a cash-out. */
+            to: components["schemas"]["TxParty"] | null;
+        };
+        TransactionPage: {
+            items: components["schemas"]["TransactionSummary"][];
+            /** @description Pass as `cursor` for the next page. Null on the last page. */
+            next_cursor: string | null;
+        };
+        TransactionRecord: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            kind: components["schemas"]["TransactionKind"];
+            status: components["schemas"]["TransactionStatus"];
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int64 */
+            fee_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            from: components["schemas"]["TxParty"] | null;
+            to: components["schemas"]["TxParty"] | null;
+            note: string | null;
+            initiator: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string;
+            } | null;
+        };
+        LedgerAccount: {
+            /** Format: uuid */
+            id: string;
+            /** @example fee_revenue */
+            code: string;
+            /** @enum {string} */
+            type: "asset" | "liability" | "revenue" | "expense" | "equity";
+            /**
+             * Format: uuid
+             * @description The customer whose wallet this is. Null for a platform account.
+             */
+            owner_user_id: string | null;
+            owner_name: string | null;
+            /** @description Set when the owner is a merchant. */
+            merchant_name: string | null;
+        };
+        /** @description One posting. Exactly one of `debit_minor` and `credit_minor` is set. */
+        JournalLine: {
+            /** Format: uuid */
+            id: string;
+            account: components["schemas"]["LedgerAccount"];
+            /** Format: int64 */
+            debit_minor: number | null;
+            /** Format: int64 */
+            credit_minor: number | null;
+            currency: string;
+            /**
+             * Format: int64
+             * @description The customer wallet's balance after this line. Null for platform
+             *     accounts, which are posted without a row lock.
+             */
+            balance_after_minor: number | null;
+        };
+        JournalTotal: {
+            currency: string;
+            /** Format: int64 */
+            debit_minor: number;
+            /** Format: int64 */
+            credit_minor: number;
+            /**
+             * Format: int64
+             * @description Debits minus credits. Zero when the journal balances.
+             */
+            net_minor: number;
+        };
+        Journal: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "p2p" | "top_up" | "cash_out" | "merchant_payment" | "money_request" | "adjustment" | "reversal";
+            description: string | null;
+            /** Format: uuid */
+            reverses_journal_id: string | null;
+            /** Format: uuid */
+            reversed_by_journal_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            lines: components["schemas"]["JournalLine"][];
+            /** @description One entry per currency on the journal. */
+            totals: components["schemas"]["JournalTotal"][];
+            balanced: boolean;
+        };
+        ProviderPayment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "telebirr" | "chapa" | "simulator";
+            /** @enum {string} */
+            direction: "collection" | "payout";
+            provider_ref: string;
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed" | "expired";
+            /** Format: int64 */
+            amount_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TransactionDetail: {
+            transaction: components["schemas"]["TransactionRecord"];
+            journals: components["schemas"]["Journal"][];
+            provider_payment: components["schemas"]["ProviderPayment"] | null;
+        };
+        /** @enum {string} */
+        IntegrityKind: "drift" | "settlement";
+        IntegrityMismatch: {
+            /** @enum {string} */
+            type: "balance_cache" | "global_imbalance" | "missing_in_books" | "missing_in_provider" | "field_mismatch" | "error";
+            /** Format: uuid */
+            account_id?: string;
+            code?: string;
+            /** Format: int64 */
+            cached_minor?: number;
+            /** Format: int64 */
+            recomputed_minor?: number;
+            /** Format: int64 */
+            debits_minor?: number;
+            /** Format: int64 */
+            credits_minor?: number;
+            provider_ref?: string;
+            detail?: string;
+        };
+        IntegrityReportSummary: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["IntegrityKind"];
+            status: components["schemas"]["IntegrityStatus"];
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /** @description Accounts for drift, provider payments for settlement. */
+            accounts_checked: number;
+            provider: string | null;
+            /** Format: date */
+            report_date: string | null;
+            mismatch_count: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        IntegrityStatus: "ok" | "mismatch" | "error";
+        IntegrityReport: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["IntegrityKind"];
+            status: components["schemas"]["IntegrityStatus"];
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            accounts_checked: number;
+            provider: string | null;
+            /** Format: date */
+            report_date: string | null;
+            mismatch_count: number;
+            /** Format: date-time */
+            created_at: string;
+            mismatches: components["schemas"]["IntegrityMismatch"][];
+        };
+        IntegrityOverview: {
+            drift: components["schemas"]["IntegrityReport"] | null;
+            settlement: components["schemas"]["IntegrityReport"] | null;
+            /** @description The last 20 reports of either kind, newest first. */
+            recent: components["schemas"]["IntegrityReportSummary"][];
+            /** @description The checks this server can run on demand. */
+            runnable: components["schemas"]["IntegrityKind"][];
+        };
+        CheckRequest: {
+            kind: components["schemas"]["IntegrityKind"];
+        };
+        CheckRun: {
+            report: components["schemas"]["IntegrityReport"];
             /** Format: uuid */
             audit_id: string;
         };
@@ -959,6 +1270,118 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    searchTransactions: {
+        parameters: {
+            query?: {
+                /** @example TF-7K2M */
+                q?: string;
+                /** @description Only transactions this customer sent, received, or started. */
+                user_id?: string;
+                status?: components["schemas"]["TransactionStatus"];
+                kind?: components["schemas"]["TransactionKind"];
+                /** @example 2026-12-01 */
+                from?: string;
+                /** @example 2026-12-03 */
+                to?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of transactions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transaction detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionDetail"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    getIntegrity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Integrity overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrityOverview"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    runIntegrityCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description The report the run wrote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckRun"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
 }

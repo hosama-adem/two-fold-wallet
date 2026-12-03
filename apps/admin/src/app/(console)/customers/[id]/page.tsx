@@ -161,7 +161,7 @@ export default function CustomerPage() {
               />
             ))}
           </section>
-          <ActivityPanel activity={activity} />
+          <ActivityPanel activity={activity} canOpen={me.permissions.includes("ledger.read")} />
         </div>
 
         <div className="space-y-6">
@@ -332,7 +332,7 @@ function FreezeChooser({
   );
 }
 
-function ActivityPanel({ activity }: { activity: CustomerDetail["activity"] }) {
+function ActivityPanel({ activity, canOpen }: { activity: CustomerDetail["activity"]; canOpen: boolean }) {
   return (
     <Panel title="Recent activity" action={<span className="text-caption text-ink-muted">Last 20</span>}>
       {activity.length === 0 ? (
@@ -341,8 +341,8 @@ function ActivityPanel({ activity }: { activity: CustomerDetail["activity"] }) {
         <ul className="divide-y divide-line">
           {activity.map((a) => {
             const out = a.direction === "out";
-            return (
-              <li key={a.id} className="flex items-center gap-4 px-5 py-3">
+            const body = (
+              <>
                 <span
                   aria-hidden
                   className={cn(
@@ -353,7 +353,7 @@ function ActivityPanel({ activity }: { activity: CustomerDetail["activity"] }) {
                   {out ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownLeft className="h-4 w-4" />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-body font-semibold text-ink">
+                  <p className={cn("text-body font-semibold text-ink", canOpen && "group-hover:text-highland")}>
                     {ACTIVITY_KIND[a.kind]} <span className="sr-only">{out ? "sent" : "received"}</span>
                   </p>
                   <p className="truncate text-caption text-ink-muted">
@@ -367,6 +367,20 @@ function ActivityPanel({ activity }: { activity: CustomerDetail["activity"] }) {
                   </p>
                   <p className="text-caption capitalize text-ink-muted">{a.status.replace(/_/g, " ")}</p>
                 </div>
+              </>
+            );
+            return (
+              <li key={a.id}>
+                {canOpen ? (
+                  <Link
+                    href={`/transactions/${a.id}`}
+                    className="group flex items-center gap-4 px-5 py-3 transition-colors hover:bg-highland/[0.03]"
+                  >
+                    {body}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-4 px-5 py-3">{body}</div>
+                )}
               </li>
             );
           })}

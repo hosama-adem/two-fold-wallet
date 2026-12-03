@@ -127,3 +127,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: a staff decision is three writes that must agree — the row (KYC status or wallet freeze), the side effect (the tier, only on approval and never downwards), and the `audit_logs` row with reason, before, and after — so all three commit in one transaction under `SELECT … FOR UPDATE`, and the response returns the audit row's id. A second reviewer racing the first gets `409 kyc_already_decided`, not a double approval.
 - Surprised: the confirm dialog is where the product lives. It reads "Their limits become ETB 25,000 per transfer…" from `tier_limits` rather than a generic "Are you sure?", and send-only versus full freeze changes the sentence about incoming money — the words are unit-tested like code because staff act on them.
+
+## feat(admin): transaction explorer and integrity dashboard
+
+- Learned: a journal is two columns. The page that proves the books balance has to add the lines itself — `debits − credits = 0` from what is on screen — and refuse to trust a boolean the server sent along. The API still ships `totals` and `balanced` so a second client can check without redoing the sum; the console treats a disagreement as an alarm, not a preference.
+- Surprised: platform clearing accounts are posted without a row lock (so P2P does not serialise on telebirr clearing), which means their `balance_after_minor` is not trustworthy. The explorer hides that number for every platform account and only shows the wallet after for customer liabilities — otherwise finance would read a running balance that never really ran.
