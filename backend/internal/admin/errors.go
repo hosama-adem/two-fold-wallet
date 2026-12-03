@@ -1,0 +1,62 @@
+package admin
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
+)
+
+// Stable problem codes for the console API.
+const (
+	CodeInvalidCredentials = "invalid_credentials"
+	CodeInvalidTOTP        = "invalid_totp"
+	CodeChallengeInvalid   = "challenge_invalid"
+	CodeStaffLocked        = "staff_locked"
+	CodeTOTPEnrolled       = "totp_already_enrolled"
+	CodeForbidden          = "forbidden"
+	CodeStaffExists        = "staff_exists"
+)
+
+// ErrAdminExists stops the bootstrap command once an admin is already active.
+var ErrAdminExists = errors.New("admin: an active admin already exists")
+
+func invalidCredentials() *httpx.Error {
+	return httpx.New(http.StatusUnauthorized, CodeInvalidCredentials, "Unauthorized", "Invalid email or password.")
+}
+
+func invalidTOTP() *httpx.Error {
+	return httpx.New(http.StatusUnauthorized, CodeInvalidTOTP, "Unauthorized",
+		"That code did not match. Codes change every 30 seconds and each one works once.")
+}
+
+func challengeInvalid() *httpx.Error {
+	return httpx.New(http.StatusUnauthorized, CodeChallengeInvalid, "Unauthorized",
+		"This sign-in step has expired. Start again with your email and password.")
+}
+
+func staffLocked(until time.Time) *httpx.Error {
+	until = until.UTC()
+	return httpx.New(http.StatusForbidden, CodeStaffLocked, "Forbidden",
+		fmt.Sprintf("Too many failed attempts. Sign-in is locked until %s.", until.Format(time.RFC3339)),
+	).WithLockedUntil(until)
+}
+
+func totpAlreadyEnrolled() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeTOTPEnrolled, "Conflict",
+		"An authenticator is already set up. Sign in with a code from it.")
+}
+
+func unauthorized() *httpx.Error {
+	return httpx.New(http.StatusUnauthorized, "unauthorized", "Unauthorized", "Sign in to the console to continue.")
+}
+
+func forbidden() *httpx.Error {
+	return httpx.New(http.StatusForbidden, CodeForbidden, "Forbidden", "Your role does not allow this.")
+}
+
+func staffExists() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeStaffExists, "Conflict", "A staff account with that email already exists.")
+}
