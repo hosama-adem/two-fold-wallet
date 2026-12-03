@@ -1,0 +1,35 @@
+import type { StaffPermission } from "@/lib/roles";
+
+export type NavIcon = "overview" | "users" | "kyc" | "ledger" | "reports" | "staff" | "audit";
+
+export type NavItem = {
+  label: string;
+  href: string;
+  icon: NavIcon;
+  /** null: every signed-in staff member sees it. */
+  permission: StaffPermission | null;
+  /** "soon" items show the role what is coming without linking anywhere. */
+  status: "ready" | "soon";
+};
+
+export const NAV: readonly NavItem[] = [
+  { label: "Overview", href: "/", icon: "overview", permission: null, status: "ready" },
+  { label: "Customers", href: "/customers", icon: "users", permission: "users.read", status: "soon" },
+  { label: "KYC review", href: "/kyc", icon: "kyc", permission: "kyc.review", status: "soon" },
+  { label: "Ledger", href: "/ledger", icon: "ledger", permission: "ledger.read", status: "soon" },
+  { label: "Reports", href: "/reports", icon: "reports", permission: "reports.read", status: "soon" },
+  { label: "Audit trail", href: "/audit", icon: "audit", permission: "audit.read", status: "soon" },
+  { label: "Staff", href: "/staff", icon: "staff", permission: "staff.manage", status: "ready" },
+];
+
+/** The sidebar for a role: only what its permissions allow, nothing greyed out. */
+export function navFor(permissions: readonly StaffPermission[]): NavItem[] {
+  const held = new Set(permissions);
+  return NAV.filter((item) => item.permission === null || held.has(item.permission));
+}
+
+/** Whether the current path belongs to a nav item (Overview matches only "/"). */
+export function isActive(item: NavItem, pathname: string): boolean {
+  if (item.href === "/") return pathname === "/";
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
