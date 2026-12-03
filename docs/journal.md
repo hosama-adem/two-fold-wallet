@@ -122,3 +122,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: "separate identity" has to hold at every layer to mean anything — staff live in `staff_users` and `staff_sessions`, sign HS256 tokens under their own key, issuer, and audience, and audit against `actor_staff_id`, so a customer Ed25519 token fails the console before any database lookup. The test walks the real router, so a new `/admin` route without `RequireStaff` fails CI.
 - Surprised: TOTP is twenty lines of RFC 6238; the work is around it — a code is good once (`totp_last_step` moves forward atomically), wrong codes count toward the same lock as wrong passwords, and the secret is sealed with AES-GCM bound to the staff row so a database dump is not a second factor.
+
+## feat(admin): user search, KYC review, and wallet freeze
+
+- Learned: a staff decision is three writes that must agree — the row (KYC status or wallet freeze), the side effect (the tier, only on approval and never downwards), and the `audit_logs` row with reason, before, and after — so all three commit in one transaction under `SELECT … FOR UPDATE`, and the response returns the audit row's id. A second reviewer racing the first gets `409 kyc_already_decided`, not a double approval.
+- Surprised: the confirm dialog is where the product lives. It reads "Their limits become ETB 25,000 per transfer…" from `tier_limits` rather than a generic "Are you sure?", and send-only versus full freeze changes the sentence about incoming money — the words are unit-tested like code because staff act on them.
