@@ -6,6 +6,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/admin"
@@ -13,6 +16,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
 	"github.com/hosama-adem/twofold/backend/internal/idempotency"
+	"github.com/hosama-adem/twofold/backend/internal/integrity"
 	"github.com/hosama-adem/twofold/backend/internal/kyc"
 	"github.com/hosama-adem/twofold/backend/internal/limit"
 	"github.com/hosama-adem/twofold/backend/internal/merchant"
@@ -129,22 +133,6 @@ func run() int {
 		auth.UserIDFromContext,
 	)
 
-	staffSvc, err := admin.NewService(pool, audits, admin.Config{
-		SigningKey: cfg.StaffJWTSigningKey,
-		TOTPKey:    cfg.StaffTOTPKey,
-		AccessTTL:  cfg.StaffAccessTTL,
-		Log:        log,
-	})
-	if err != nil {
-		log.Error("staff auth", "error", err)
-		return 1
-	}
-	// Console sign-in gets its own bucket, so customer traffic cannot spend it.
-	adminHandler := admin.NewHandler(staffSvc, ratelimit.NewMemory(ratelimit.Config{
-		Burst:  cfg.AuthRateLimitBurst,
-		Window: cfg.AuthRateLimitWindow,
-	}))
-
 	var fundingHandler *funding.Handler
 	rail, railErr := provider.NewClient(provider.ClientConfig{
 		Name:       cfg.ProviderName,
@@ -166,6 +154,46 @@ func run() int {
 			auth.UserIDFromContext,
 		)
 	}
+
+	// The same runners the worker schedules, so a console run writes the same
+	// report the nightly job would.
+	drift := &integrity.DriftRunner{Pool: pool, Log: log, Now: time.Now}
+	checks := map[string]admin.Check{
+		integrity.KindDrift: func(ctx context.Context) (uuid.UUID, error) {
+			r, err := drift.Run(ctx)
+			return r.ReportID, err
+		},
+	}
+	if railErr == nil {
+		settlement := &integrity.SettlementRunner{
+			Pool:     pool,
+			Source:   integrity.ClientSettlementSource{Client: rail},
+			Provider: cfg.ProviderName,
+			Log:      log,
+			Now:      time.Now,
+		}
+		checks[integrity.KindSettlement] = func(ctx context.Context) (uuid.UUID, error) {
+			r, err := settlement.Run(ctx)
+			return r.ReportID, err
+		}
+	}
+
+	staffSvc, err := admin.NewService(pool, audits, admin.Config{
+		SigningKey: cfg.StaffJWTSigningKey,
+		TOTPKey:    cfg.StaffTOTPKey,
+		AccessTTL:  cfg.StaffAccessTTL,
+		Log:        log,
+		Checks:     checks,
+	})
+	if err != nil {
+		log.Error("staff auth", "error", err)
+		return 1
+	}
+	// Console sign-in gets its own bucket, so customer traffic cannot spend it.
+	adminHandler := admin.NewHandler(staffSvc, ratelimit.NewMemory(ratelimit.Config{
+		Burst:  cfg.AuthRateLimitBurst,
+		Window: cfg.AuthRateLimitWindow,
+	}))
 
 	srv := httpserver.New(cfg, pool, log, httpserver.Options{
 		Auth:          authHandler,

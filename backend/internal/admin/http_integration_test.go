@@ -28,6 +28,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/admin"
 	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
+	"github.com/hosama-adem/twofold/backend/internal/integrity"
 	"github.com/hosama-adem/twofold/backend/internal/limit"
 	"github.com/hosama-adem/twofold/backend/internal/pin"
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
@@ -421,12 +422,19 @@ func newHarness(t *testing.T) *harness {
 	authHandler := auth.NewHandler(authSvc, ratelimit.NewMemory(ratelimit.Config{Burst: 1000, Window: time.Minute}))
 	walletHandler := wallet.NewHandler(wallets, authHandler.RequireAccess(), auth.UserIDFromContext)
 
+	drift := &integrity.DriftRunner{Pool: pool, Log: log}
 	svc, err := admin.NewService(pool, audits, admin.Config{
 		SigningKey: staffKey,
 		TOTPKey:    "integration-test-totp-key",
 		AccessTTL:  30 * time.Minute,
 		Now:        clk.Now,
 		Log:        log,
+		Checks: map[string]admin.Check{
+			integrity.KindDrift: func(ctx context.Context) (uuid.UUID, error) {
+				r, err := drift.Run(ctx)
+				return r.ReportID, err
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

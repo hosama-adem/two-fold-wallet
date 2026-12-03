@@ -59,6 +59,9 @@ type Config struct {
 	AccessTTL time.Duration
 	Now       func() time.Time
 	Log       *slog.Logger
+	// Checks are the integrity jobs staff may run by hand, keyed "drift" and
+	// "settlement". A missing key means that check only runs on schedule.
+	Checks map[string]Check
 }
 
 // Service owns staff identity: passwords, TOTP, sessions, and roles.
@@ -72,6 +75,7 @@ type Service struct {
 	log         *slog.Logger
 	maxAttempts int32
 	lockFor     time.Duration
+	checks      map[string]Check
 }
 
 // NewService builds the staff identity service.
@@ -102,6 +106,7 @@ func NewService(pool *pgxpool.Pool, rec *audit.Recorder, cfg Config) (*Service, 
 		log:         log,
 		maxAttempts: defaultMaxAttempts,
 		lockFor:     defaultLockFor,
+		checks:      cfg.Checks,
 	}, nil
 }
 
