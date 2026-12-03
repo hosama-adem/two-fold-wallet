@@ -117,3 +117,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: a QR is only a string, so trust comes from the signature, not the camera — each shop signs `m`, `a`, and `c` with its own HMAC key, and the API answers one `invalid_qr` whether the merchant id, the amount, or the signature was changed.
 - Surprised: the fee belongs to the shop, so the payer's history shows no fee and the shop sees the sale less 1%. The journal credits the sale before debiting the fee so the receipt balance is the final one.
+
+## feat(admin): staff login with TOTP and the console shell
+
+- Learned: "separate identity" has to hold at every layer to mean anything — staff live in `staff_users` and `staff_sessions`, sign HS256 tokens under their own key, issuer, and audience, and audit against `actor_staff_id`, so a customer Ed25519 token fails the console before any database lookup. The test walks the real router, so a new `/admin` route without `RequireStaff` fails CI.
+- Surprised: TOTP is twenty lines of RFC 6238; the work is around it — a code is good once (`totp_last_step` moves forward atomically), wrong codes count toward the same lock as wrong passwords, and the secret is sealed with AES-GCM bound to the staff row so a database dump is not a second factor.

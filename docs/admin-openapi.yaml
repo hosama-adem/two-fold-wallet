@@ -1,0 +1,352 @@
+openapi: 3.1.0
+info:
+  title: Twofold Admin API
+  version: 0.1.0
+  summary: Staff console API. Separate identities, separate keys, separate door.
+  description: |
+    Staff are not customers. They sign in with email, password, and a TOTP
+    code, and get a console token signed with the staff key. A customer
+    access token is refused by every route here, and a console token is
+    refused by every customer route.
+
+    Sign-in is two steps. `POST /admin/v1/auth/login` checks the password and
+    returns a short-lived challenge. The challenge plus a 6-digit code goes
+    to `/auth/totp/enrol` (first sign-in, sets up the authenticator) or
+    `/auth/totp/verify` (every sign-in after that). Only that step returns
+    a session.
+
+    Errors use RFC 9457 `application/problem+json`. Every response carries
+    `Cache-Control: no-store`.
+  contact:
+    name: Twofold
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Staff auth
+  - name: Staff
+security: []
+paths:
+  /admin/v1/auth/login:
+    post:
+      tags: [Staff auth]
+      summary: Check email and password, get the TOTP step
+      operationId: staffLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffLoginRequest"
+      responses:
+        "200":
+          description: Password accepted. Continue with the TOTP step named in `next`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffLoginStep"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/auth/totp/enrol:
+    post:
+      tags: [Staff auth]
+      summary: Confirm a new authenticator with its first code and sign in
+      operationId: staffEnrolTotp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffTotpRequest"
+      responses:
+        "200":
+          description: Authenticator saved. Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSession"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/auth/totp/verify:
+    post:
+      tags: [Staff auth]
+      summary: Check a code from the enrolled authenticator and sign in
+      operationId: staffVerifyTotp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffTotpRequest"
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSession"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/auth/me:
+    get:
+      tags: [Staff auth]
+      summary: The signed-in staff member, role, and permissions
+      operationId: getStaffMe
+      security:
+        - StaffBearer: []
+      responses:
+        "200":
+          description: Current staff member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffProfile"
+        "401":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/auth/logout:
+    post:
+      tags: [Staff auth]
+      summary: End this console session
+      operationId: staffLogout
+      security:
+        - StaffBearer: []
+      responses:
+        "204":
+          description: Session revoked
+        "401":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/staff:
+    get:
+      tags: [Staff]
+      summary: Staff directory (admin role)
+      operationId: listStaff
+      security:
+        - StaffBearer: []
+      responses:
+        "200":
+          description: Every staff account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+
+components:
+  securitySchemes:
+    StaffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Console access token from the TOTP step. Customer tokens are refused.
+
+  responses:
+    Problem:
+      description: RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://twofold.dev/errors/invalid_totp
+            title: Unauthorized
+            status: 401
+            detail: That code did not match. Codes change every 30 seconds and each one works once.
+            code: invalid_totp
+            request_id: 018f7b2c-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+        request_id:
+          type: string
+        tries_remaining:
+          type: [integer, "null"]
+        locked_until:
+          type: [string, "null"]
+          format: date-time
+        limit:
+          type: [string, "null"]
+        remaining_minor:
+          type: [integer, "null"]
+          format: int64
+
+    StaffRole:
+      type: string
+      enum: [support, compliance, finance, admin]
+
+    StaffPermission:
+      type: string
+      enum:
+        - users.read
+        - kyc.review
+        - users.freeze
+        - ledger.read
+        - reports.read
+        - staff.manage
+        - audit.read
+
+    StaffLoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          example: ops@twofold.et
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    StaffLoginStep:
+      type: object
+      required: [next, challenge_token, expires_in]
+      additionalProperties: false
+      properties:
+        next:
+          type: string
+          enum: [enrol, verify]
+          description: "`enrol` on the first sign-in, `verify` after that."
+        challenge_token:
+          type: string
+          description: Proves the password step. Good for one TOTP step, five minutes.
+        expires_in:
+          type: integer
+          example: 300
+        enrolment:
+          $ref: "#/components/schemas/StaffTotpEnrolment"
+
+    StaffTotpEnrolment:
+      type: object
+      required: [secret, otpauth_uri]
+      additionalProperties: false
+      description: Present only when `next` is `enrol`. Show it once, never store it.
+      properties:
+        secret:
+          type: string
+          description: Base32 secret for typing into an authenticator app.
+          example: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+        otpauth_uri:
+          type: string
+          description: The `otpauth://totp/...` URI to render as a QR code.
+
+    StaffTotpRequest:
+      type: object
+      required: [challenge_token, code]
+      additionalProperties: false
+      properties:
+        challenge_token:
+          type: string
+        code:
+          type: string
+          pattern: "^\\s*[0-9]{6}\\s*$"
+          example: "492039"
+
+    StaffProfile:
+      type: object
+      required: [id, email, display_name, role, permissions]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffPermission"
+
+    StaffSession:
+      type: object
+      required: [access_token, token_type, expires_in, staff]
+      additionalProperties: false
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          description: Seconds. There is no refresh token; sign in again after this.
+          example: 1800
+        staff:
+          $ref: "#/components/schemas/StaffProfile"
+
+    StaffListItem:
+      type: object
+      required: [id, email, display_name, role, status, totp_enrolled, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        status:
+          type: string
+          enum: [active, disabled]
+        totp_enrolled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    StaffList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffListItem"

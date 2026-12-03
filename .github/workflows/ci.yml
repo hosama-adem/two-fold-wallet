@@ -45,7 +45,7 @@ jobs:
         working-directory: backend
         run: |
           sqlc generate
-          pkgs="internal/user/userdb internal/session/sessiondb internal/audit/auditdb internal/ledger/ledgerdb internal/wallet/walletdb internal/idempotency/idempotencydb internal/transfer/transferdb internal/fee/feedb internal/limit/limitdb internal/kyc/kycdb"
+          pkgs="internal/user/userdb internal/session/sessiondb internal/audit/auditdb internal/ledger/ledgerdb internal/wallet/walletdb internal/idempotency/idempotencydb internal/transfer/transferdb internal/fee/feedb internal/limit/limitdb internal/kyc/kycdb internal/admin/admindb"
           if ! git diff --quiet -- $pkgs; then
             echo "sqlc output is stale — run sqlc generate and commit generated packages"
             git diff -- $pkgs
@@ -57,8 +57,9 @@ jobs:
         run: go vet ./...
 
       - name: Lint OpenAPI (Redocly)
-        # Day 21 / #50 — contract must stay a valid OpenAPI 3.1 document.
-        run: npx --yes @redocly/cli@1.25.0 lint docs/openapi.yaml --config docs/redocly.yaml
+        # Day 21 / #50 — contracts must stay valid OpenAPI 3.1 documents.
+        # Day 39 adds the staff console contract alongside the customer one.
+        run: npx --yes @redocly/cli@1.25.0 lint docs/openapi.yaml docs/admin-openapi.yaml --config docs/redocly.yaml
 
       - name: Migrate up / down / up
         working-directory: backend
@@ -120,6 +121,49 @@ jobs:
           if ! git diff --quiet -- apps/web/src/api/schema.d.ts; then
             echo "OpenAPI client types are stale — run pnpm gen:api and commit"
             git diff -- apps/web/src/api/schema.d.ts
+            exit 1
+          fi
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/admin
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Check generated admin client is fresh
+        run: |
+          pnpm gen:api
+          if ! git diff --quiet -- src/api/schema.d.ts; then
+            echo "Admin API types are stale — run pnpm gen:api and commit"
+            git diff -- src/api/schema.d.ts
             exit 1
           fi
 

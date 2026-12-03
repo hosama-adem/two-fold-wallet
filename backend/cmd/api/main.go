@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/hosama-adem/twofold/backend/internal/audit"
+	"github.com/hosama-adem/twofold/backend/internal/admin"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
@@ -128,6 +129,22 @@ func run() int {
 		auth.UserIDFromContext,
 	)
 
+	staffSvc, err := admin.NewService(pool, audits, admin.Config{
+		SigningKey: cfg.StaffJWTSigningKey,
+		TOTPKey:    cfg.StaffTOTPKey,
+		AccessTTL:  cfg.StaffAccessTTL,
+		Log:        log,
+	})
+	if err != nil {
+		log.Error("staff auth", "error", err)
+		return 1
+	}
+	// Console sign-in gets its own bucket, so customer traffic cannot spend it.
+	adminHandler := admin.NewHandler(staffSvc, ratelimit.NewMemory(ratelimit.Config{
+		Burst:  cfg.AuthRateLimitBurst,
+		Window: cfg.AuthRateLimitWindow,
+	}))
+
 	var fundingHandler *funding.Handler
 	rail, railErr := provider.NewClient(provider.ClientConfig{
 		Name:       cfg.ProviderName,
@@ -160,6 +177,7 @@ func run() int {
 		Merchants:     merchantHandler,
 		Funding:       fundingHandler,
 		Notifications: notificationHandler,
+		Admin:         adminHandler,
 	})
 	if err := srv.Run(ctx); err != nil {
 		log.Error("server", "error", err)

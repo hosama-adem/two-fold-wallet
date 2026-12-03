@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Twofold design tokens (docs/design-system.md), plus the console rail.
+  The rail is the one thing that tells staff they are not in the customer app.
+*/
+
+:root {
+  --ink: #07140f;
+  --ink-muted: #3d5248;
+  --paper: #f2f5f3;
+  --surface: #ffffff;
+  --line: #d5ded8;
+  --highland: #0f4a38;
+  --highland-deep: #083024;
+  --copper: #b8893b;
+  --copper-ink: #6b4e16;
+  --success: #1b7a4a;
+  --warning: #a15c12;
+  --danger: #a11f2c;
+  --ring: #b8893b;
+
+  --rail: #07211a;
+  --rail-ink: #eef4f0;
+  --rail-muted: #a9bdb2;
+  --rail-line: #17382d;
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans text-body antialiased;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-paper;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

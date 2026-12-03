@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed admin
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -69,3 +69,7 @@ generate: ## Regenerate sqlc code (requires sqlc CLI on PATH)
 seed: ## Dev-only: open the sample ETB wallet and fund it with a journal
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
 	cd $(BACKEND) && go run ./cmd/seed
+
+admin: ## Create the first console admin: make admin EMAIL=ops@twofold.et NAME="Ops Lead"
+	@test -n "$(EMAIL)" && test -n "$(NAME)" || (echo "usage: make admin EMAIL=... NAME=..." && exit 1)
+	cd $(BACKEND) && go run ./cmd/admin create-first-admin -email "$(EMAIL)" -name "$(NAME)"

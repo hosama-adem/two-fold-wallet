@@ -4,11 +4,16 @@
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "dev:web": "pnpm --filter @twofold/web dev",
+    "dev:admin": "pnpm --filter @twofold/admin dev",
     "build:web": "pnpm --filter @twofold/web build",
+    "build:admin": "pnpm --filter @twofold/admin build",
     "lint:web": "pnpm --filter @twofold/web lint",
+    "lint:admin": "pnpm --filter @twofold/admin lint",
     "typecheck:web": "pnpm --filter @twofold/web typecheck",
+    "typecheck:admin": "pnpm --filter @twofold/admin typecheck",
     "test:web": "pnpm --filter @twofold/web test",
+    "test:admin": "pnpm --filter @twofold/admin test",
     "e2e": "pnpm --filter @twofold/web e2e",
-    "gen:api": "pnpm --filter @twofold/web gen:api"
+    "gen:api": "pnpm --filter @twofold/web gen:api && pnpm --filter @twofold/admin gen:api"
   }
 }

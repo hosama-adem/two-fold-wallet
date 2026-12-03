@@ -25,17 +25,18 @@ type Account struct {
 }
 
 type AuditLog struct {
-	ID          uuid.UUID       `json:"id"`
-	ActorUserID *uuid.UUID      `json:"actor_user_id"`
-	ActorKind   string          `json:"actor_kind"`
-	Action      string          `json:"action"`
-	TargetType  *string         `json:"target_type"`
-	TargetID    *uuid.UUID      `json:"target_id"`
-	Summary     json.RawMessage `json:"summary"`
-	Ip          *string         `json:"ip"`
-	UserAgent   *string         `json:"user_agent"`
-	RequestID   *string         `json:"request_id"`
-	CreatedAt   time.Time       `json:"created_at"`
+	ID           uuid.UUID       `json:"id"`
+	ActorUserID  *uuid.UUID      `json:"actor_user_id"`
+	ActorKind    string          `json:"actor_kind"`
+	Action       string          `json:"action"`
+	TargetType   *string         `json:"target_type"`
+	TargetID     *uuid.UUID      `json:"target_id"`
+	Summary      json.RawMessage `json:"summary"`
+	Ip           *string         `json:"ip"`
+	UserAgent    *string         `json:"user_agent"`
+	RequestID    *string         `json:"request_id"`
+	CreatedAt    time.Time       `json:"created_at"`
+	ActorStaffID *uuid.UUID      `json:"actor_staff_id"`
 }
 
 type FeeRule struct {
@@ -206,6 +207,35 @@ type Session struct {
 	RevokedAt   *time.Time `json:"revoked_at"`
 	ReplacedBy  *uuid.UUID `json:"replaced_by"`
 	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type StaffSession struct {
+	ID        uuid.UUID  `json:"id"`
+	StaffID   uuid.UUID  `json:"staff_id"`
+	UserAgent *string    `json:"user_agent"`
+	Ip        *string    `json:"ip"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type StaffUser struct {
+	ID                uuid.UUID  `json:"id"`
+	Email             string     `json:"email"`
+	DisplayName       string     `json:"display_name"`
+	PasswordHash      string     `json:"password_hash"`
+	Role              string     `json:"role"`
+	Status            string     `json:"status"`
+	TotpSecret        []byte     `json:"totp_secret"`
+	TotpNonce         []byte     `json:"totp_nonce"`
+	TotpEnrolledAt    *time.Time `json:"totp_enrolled_at"`
+	TotpPendingSecret []byte     `json:"totp_pending_secret"`
+	TotpPendingNonce  []byte     `json:"totp_pending_nonce"`
+	TotpLastStep      *int64     `json:"totp_last_step"`
+	FailedAttempts    int32      `json:"failed_attempts"`
+	LockedUntil       *time.Time `json:"locked_until"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 type TierLimit struct {
