@@ -5,6 +5,7 @@
 package admindb
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,18 +26,18 @@ type Account struct {
 }
 
 type AuditLog struct {
-	ID           uuid.UUID  `json:"id"`
-	ActorUserID  *uuid.UUID `json:"actor_user_id"`
-	ActorKind    string     `json:"actor_kind"`
-	Action       string     `json:"action"`
-	TargetType   *string    `json:"target_type"`
-	TargetID     *uuid.UUID `json:"target_id"`
-	Summary      []byte     `json:"summary"`
-	Ip           *string    `json:"ip"`
-	UserAgent    *string    `json:"user_agent"`
-	RequestID    *string    `json:"request_id"`
-	CreatedAt    time.Time  `json:"created_at"`
-	ActorStaffID *uuid.UUID `json:"actor_staff_id"`
+	ID           uuid.UUID       `json:"id"`
+	ActorUserID  *uuid.UUID      `json:"actor_user_id"`
+	ActorKind    string          `json:"actor_kind"`
+	Action       string          `json:"action"`
+	TargetType   *string         `json:"target_type"`
+	TargetID     *uuid.UUID      `json:"target_id"`
+	Summary      json.RawMessage `json:"summary"`
+	Ip           *string         `json:"ip"`
+	UserAgent    *string         `json:"user_agent"`
+	RequestID    *string         `json:"request_id"`
+	CreatedAt    time.Time       `json:"created_at"`
+	ActorStaffID *uuid.UUID      `json:"actor_staff_id"`
 }
 
 type FeeRule struct {
@@ -64,16 +65,16 @@ type IdempotencyKey struct {
 }
 
 type IntegrityReport struct {
-	ID              uuid.UUID   `json:"id"`
-	Kind            string      `json:"kind"`
-	Status          string      `json:"status"`
-	StartedAt       time.Time   `json:"started_at"`
-	FinishedAt      time.Time   `json:"finished_at"`
-	AccountsChecked int32       `json:"accounts_checked"`
-	Mismatches      []byte      `json:"mismatches"`
-	Provider        *string     `json:"provider"`
-	ReportDate      pgtype.Date `json:"report_date"`
-	CreatedAt       time.Time   `json:"created_at"`
+	ID              uuid.UUID       `json:"id"`
+	Kind            string          `json:"kind"`
+	Status          string          `json:"status"`
+	StartedAt       time.Time       `json:"started_at"`
+	FinishedAt      time.Time       `json:"finished_at"`
+	AccountsChecked int32           `json:"accounts_checked"`
+	Mismatches      json.RawMessage `json:"mismatches"`
+	Provider        *string         `json:"provider"`
+	ReportDate      pgtype.Date     `json:"report_date"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 type JournalEntry struct {
@@ -86,16 +87,16 @@ type JournalEntry struct {
 }
 
 type KycSubmission struct {
-	ID           uuid.UUID  `json:"id"`
-	UserID       uuid.UUID  `json:"user_id"`
-	TargetTier   int16      `json:"target_tier"`
-	Data         []byte     `json:"data"`
-	DocumentKeys []string   `json:"document_keys"`
-	Status       string     `json:"status"`
-	ReviewedBy   *uuid.UUID `json:"reviewed_by"`
-	ReviewedAt   *time.Time `json:"reviewed_at"`
-	Reason       *string    `json:"reason"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID           uuid.UUID       `json:"id"`
+	UserID       uuid.UUID       `json:"user_id"`
+	TargetTier   int16           `json:"target_tier"`
+	Data         json.RawMessage `json:"data"`
+	DocumentKeys []string        `json:"document_keys"`
+	Status       string          `json:"status"`
+	ReviewedBy   *uuid.UUID      `json:"reviewed_by"`
+	ReviewedAt   *time.Time      `json:"reviewed_at"`
+	Reason       *string         `json:"reason"`
+	CreatedAt    time.Time       `json:"created_at"`
 }
 
 type Merchant struct {
@@ -125,15 +126,15 @@ type MoneyRequest struct {
 }
 
 type Notification struct {
-	ID            uuid.UUID  `json:"id"`
-	UserID        uuid.UUID  `json:"user_id"`
-	OutboxEventID uuid.UUID  `json:"outbox_event_id"`
-	Topic         string     `json:"topic"`
-	Title         string     `json:"title"`
-	Body          string     `json:"body"`
-	Data          []byte     `json:"data"`
-	ReadAt        *time.Time `json:"read_at"`
-	CreatedAt     time.Time  `json:"created_at"`
+	ID            uuid.UUID       `json:"id"`
+	UserID        uuid.UUID       `json:"user_id"`
+	OutboxEventID uuid.UUID       `json:"outbox_event_id"`
+	Topic         string          `json:"topic"`
+	Title         string          `json:"title"`
+	Body          string          `json:"body"`
+	Data          json.RawMessage `json:"data"`
+	ReadAt        *time.Time      `json:"read_at"`
+	CreatedAt     time.Time       `json:"created_at"`
 }
 
 type OtpCode struct {
@@ -148,11 +149,11 @@ type OtpCode struct {
 }
 
 type OutboxEvent struct {
-	ID           uuid.UUID  `json:"id"`
-	Topic        string     `json:"topic"`
-	Payload      []byte     `json:"payload"`
-	CreatedAt    time.Time  `json:"created_at"`
-	DispatchedAt *time.Time `json:"dispatched_at"`
+	ID           uuid.UUID       `json:"id"`
+	Topic        string          `json:"topic"`
+	Payload      json.RawMessage `json:"payload"`
+	CreatedAt    time.Time       `json:"created_at"`
+	DispatchedAt *time.Time      `json:"dispatched_at"`
 }
 
 type PayoutDestination struct {
@@ -181,19 +182,19 @@ type Posting struct {
 }
 
 type ProviderPayment struct {
-	ID               uuid.UUID  `json:"id"`
-	TransactionID    uuid.UUID  `json:"transaction_id"`
-	Provider         string     `json:"provider"`
-	Direction        string     `json:"direction"`
-	ProviderRef      string     `json:"provider_ref"`
-	Status           string     `json:"status"`
-	AmountMinor      int64      `json:"amount_minor"`
-	Currency         string     `json:"currency"`
-	Raw              []byte     `json:"raw"`
-	DestinationID    *uuid.UUID `json:"destination_id"`
-	ReserveJournalID *uuid.UUID `json:"reserve_journal_id"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	TransactionID    uuid.UUID       `json:"transaction_id"`
+	Provider         string          `json:"provider"`
+	Direction        string          `json:"direction"`
+	ProviderRef      string          `json:"provider_ref"`
+	Status           string          `json:"status"`
+	AmountMinor      int64           `json:"amount_minor"`
+	Currency         string          `json:"currency"`
+	Raw              json.RawMessage `json:"raw"`
+	DestinationID    *uuid.UUID      `json:"destination_id"`
+	ReserveJournalID *uuid.UUID      `json:"reserve_journal_id"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 type Session struct {
