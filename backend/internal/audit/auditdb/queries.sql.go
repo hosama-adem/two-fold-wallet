@@ -17,6 +17,7 @@ const insertAuditLog = `-- name: InsertAuditLog :one
 INSERT INTO audit_logs (
     id,
     actor_user_id,
+    actor_staff_id,
     actor_kind,
     action,
     target_type,
@@ -27,29 +28,31 @@ INSERT INTO audit_logs (
     request_id,
     created_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
-RETURNING id, actor_user_id, actor_kind, action, target_type, target_id, summary, ip, user_agent, request_id, created_at
+RETURNING id, actor_user_id, actor_kind, action, target_type, target_id, summary, ip, user_agent, request_id, created_at, actor_staff_id
 `
 
 type InsertAuditLogParams struct {
-	ID          uuid.UUID       `json:"id"`
-	ActorUserID *uuid.UUID      `json:"actor_user_id"`
-	ActorKind   string          `json:"actor_kind"`
-	Action      string          `json:"action"`
-	TargetType  *string         `json:"target_type"`
-	TargetID    *uuid.UUID      `json:"target_id"`
-	Summary     json.RawMessage `json:"summary"`
-	Ip          *string         `json:"ip"`
-	UserAgent   *string         `json:"user_agent"`
-	RequestID   *string         `json:"request_id"`
-	CreatedAt   time.Time       `json:"created_at"`
+	ID           uuid.UUID       `json:"id"`
+	ActorUserID  *uuid.UUID      `json:"actor_user_id"`
+	ActorStaffID *uuid.UUID      `json:"actor_staff_id"`
+	ActorKind    string          `json:"actor_kind"`
+	Action       string          `json:"action"`
+	TargetType   *string         `json:"target_type"`
+	TargetID     *uuid.UUID      `json:"target_id"`
+	Summary      json.RawMessage `json:"summary"`
+	Ip           *string         `json:"ip"`
+	UserAgent    *string         `json:"user_agent"`
+	RequestID    *string         `json:"request_id"`
+	CreatedAt    time.Time       `json:"created_at"`
 }
 
 func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) (AuditLog, error) {
 	row := q.db.QueryRow(ctx, insertAuditLog,
 		arg.ID,
 		arg.ActorUserID,
+		arg.ActorStaffID,
 		arg.ActorKind,
 		arg.Action,
 		arg.TargetType,
@@ -73,6 +76,7 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 		&i.UserAgent,
 		&i.RequestID,
 		&i.CreatedAt,
+		&i.ActorStaffID,
 	)
 	return i, err
 }

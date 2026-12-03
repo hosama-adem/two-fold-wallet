@@ -31,14 +31,17 @@ const (
 // Entry is one append-only audit event.
 type Entry struct {
 	ActorUserID *uuid.UUID
-	ActorKind   string
-	Action      string
-	TargetType  string
-	TargetID    *uuid.UUID
-	Summary     map[string]any
-	IP          string
-	UserAgent   string
-	RequestID   string
+	// ActorStaffID names a console actor. It implies ActorKind staff and is
+	// never combined with ActorUserID.
+	ActorStaffID *uuid.UUID
+	ActorKind    string
+	Action       string
+	TargetType   string
+	TargetID     *uuid.UUID
+	Summary      map[string]any
+	IP           string
+	UserAgent    string
+	RequestID    string
 }
 
 // Recorder writes audit_logs rows.
@@ -70,6 +73,9 @@ func (r *Recorder) record(ctx context.Context, q *auditdb.Queries, e Entry) erro
 		return fmt.Errorf("audit id: %w", err)
 	}
 	kind := e.ActorKind
+	if e.ActorStaffID != nil {
+		kind = ActorStaff
+	}
 	if kind == "" {
 		if e.ActorUserID != nil {
 			kind = ActorUser
@@ -86,17 +92,18 @@ func (r *Recorder) record(ctx context.Context, q *auditdb.Queries, e Entry) erro
 		targetType = &e.TargetType
 	}
 	_, err = q.InsertAuditLog(ctx, auditdb.InsertAuditLogParams{
-		ID:          id,
-		ActorUserID: e.ActorUserID,
-		ActorKind:   kind,
-		Action:      e.Action,
-		TargetType:  targetType,
-		TargetID:    e.TargetID,
-		Summary:     raw,
-		Ip:          optional(e.IP),
-		UserAgent:   optional(e.UserAgent),
-		RequestID:   optional(e.RequestID),
-		CreatedAt:   time.Now().UTC(),
+		ID:           id,
+		ActorUserID:  e.ActorUserID,
+		ActorStaffID: e.ActorStaffID,
+		ActorKind:    kind,
+		Action:       e.Action,
+		TargetType:   targetType,
+		TargetID:     e.TargetID,
+		Summary:      raw,
+		Ip:           optional(e.IP),
+		UserAgent:    optional(e.UserAgent),
+		RequestID:    optional(e.RequestID),
+		CreatedAt:    time.Now().UTC(),
 	})
 	return err
 }
