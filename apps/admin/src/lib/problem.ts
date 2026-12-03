@@ -48,6 +48,16 @@ export function describeProblem(err: unknown): { message: string; recovery: Reco
       return { message: "Too many attempts from here. Wait a minute, then try again.", recovery: "retry" };
     case "validation_failed":
       return { message: err.problem.detail ?? "Check the form and try again.", recovery: "retry" };
+    case "forbidden":
+      return { message: "Your role does not allow this. Ask someone in compliance.", recovery: "retry" };
+    case "kyc_already_decided":
+      return { message: "Someone already decided this application. The queue has been refreshed.", recovery: "restart" };
+    case "wallet_already_frozen":
+      return { message: "This wallet is already frozen that way.", recovery: "restart" };
+    case "wallet_not_frozen":
+      return { message: "This wallet is not frozen any more. The page has been refreshed.", recovery: "restart" };
+    case "wallet_closed":
+      return { message: "This wallet is closed. Closed wallets cannot be frozen or unfrozen.", recovery: "restart" };
     default:
       return { message: err.problem.detail ?? "Something went wrong. Try again.", recovery: "retry" };
   }

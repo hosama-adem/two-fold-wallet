@@ -7,6 +7,14 @@ import { ApiError, type Problem } from "@/lib/problem";
 import type { StaffListItem, StaffProfile } from "@/lib/roles";
 
 export type LoginStep = components["schemas"]["StaffLoginStep"];
+export type CustomerSummary = components["schemas"]["CustomerSummary"];
+export type CustomerDetail = components["schemas"]["CustomerDetail"];
+export type CustomerWallet = components["schemas"]["CustomerWallet"];
+export type StaffAction = components["schemas"]["StaffAction"];
+export type KycItem = components["schemas"]["KycItem"];
+export type KycDecision = components["schemas"]["KycDecision"];
+export type WalletFreeze = components["schemas"]["WalletFreeze"];
+export type KycQueue = "waiting" | "decided";
 
 /** What the browser sees of a session: the token stays in the httpOnly cookie. */
 export type SignedIn = { expires_in: number; staff: StaffProfile };
@@ -56,4 +64,42 @@ export async function logout(): Promise<void> {
 export async function listStaff(): Promise<StaffListItem[]> {
   const data = await unwrap(await api.GET("/admin/v1/staff"));
   return data.items;
+}
+
+export async function searchCustomers(q: string): Promise<CustomerSummary[]> {
+  const query = q.trim() ? { q: q.trim() } : {};
+  const data = await unwrap(await api.GET("/admin/v1/users", { params: { query } }));
+  return data.items;
+}
+
+export async function getCustomer(id: string): Promise<CustomerDetail> {
+  return unwrap(await api.GET("/admin/v1/users/{id}", { params: { path: { id } } }));
+}
+
+export async function listStaffActions(id: string): Promise<StaffAction[]> {
+  const data = await unwrap(await api.GET("/admin/v1/users/{id}/staff-actions", { params: { path: { id } } }));
+  return data.items;
+}
+
+export async function listKyc(queue: KycQueue): Promise<KycItem[]> {
+  const data = await unwrap(await api.GET("/admin/v1/kyc/submissions", { params: { query: { queue } } }));
+  return data.items;
+}
+
+export async function decideKyc(id: string, approve: boolean, reason: string): Promise<KycDecision> {
+  const params = { path: { id } };
+  const body = { reason };
+  return unwrap(
+    approve
+      ? await api.POST("/admin/v1/kyc/submissions/{id}/approve", { params, body })
+      : await api.POST("/admin/v1/kyc/submissions/{id}/reject", { params, body }),
+  );
+}
+
+export async function freezeWallet(id: string, mode: "debit" | "full", reason: string): Promise<WalletFreeze> {
+  return unwrap(await api.POST("/admin/v1/wallets/{id}/freeze", { params: { path: { id } }, body: { mode, reason } }));
+}
+
+export async function unfreezeWallet(id: string, reason: string): Promise<WalletFreeze> {
+  return unwrap(await api.POST("/admin/v1/wallets/{id}/unfreeze", { params: { path: { id } }, body: { reason } }));
 }

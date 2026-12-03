@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { fieldLabel } from "@/lib/customers";
+import { formatETB, formatLimit, formatPhone, shortId, tierLabel } from "@/lib/format";
 import { isActive, NAV, navFor } from "@/lib/nav";
+import { consequences, reasonProblem, type TierLimits } from "@/lib/review";
 import { ApiError, describeProblem } from "@/lib/problem";
 import { sessionFromBody } from "@/lib/session-body";
 import { groupSecret, isCompleteCode, sanitizeCode, secondsLeftInStep } from "@/lib/totp";
@@ -88,5 +91,76 @@ describe("describeProblem", () => {
   });
   it("covers network failures", () => {
     expect(describeProblem(new TypeError("fetch failed")).message).toMatch(/could not reach/);
+  });
+  it("refreshes when someone else decided first", () => {
+    expect(describeProblem(new ApiError(409, { code: "kyc_already_decided" })).recovery).toBe("restart");
+  });
+});
+
+const TIER_1: TierLimits = {
+  per_txn_minor: 2_500_000,
+  daily_minor: 5_000_000,
+  monthly_minor: 30_000_000,
+  max_balance_minor: 10_000_000,
+  can_withdraw: true,
+};
+
+describe("consequences", () => {
+  it("names the tier move and the new limits on approval", () => {
+    const c = consequences({ kind: "approve", name: "Almaz", currentTier: 0, targetTier: 1, limits: TIER_1 });
+    expect(c.effects[0]).toBe("Almaz moves from Tier 0 · Starter to Tier 1 · Verified the moment you confirm.");
+    expect(c.effects[1]).toContain("ETB 25,000 per transfer");
+    expect(c.effects[1]).toContain("ETB 50,000 a day");
+    expect(c.effects[2]).toMatch(/can cash out/);
+    expect(c.confirmLabel).toBe("Approve and move to Tier 1");
+    expect(c.tone).toBe("go");
+  });
+  it("says the tier stays when the customer is already there", () => {
+    const c = consequences({ kind: "approve", name: "Almaz", currentTier: 2, targetTier: 1, limits: TIER_1 });
+    expect(c.effects[0]).toMatch(/already on Tier 2 · Business, so their tier and limits do not change/);
+  });
+  it("keeps the tier on rejection", () => {
+    const c = consequences({ kind: "reject", name: "Almaz", currentTier: 0, targetTier: 1 });
+    expect(c.effects[0]).toBe("Almaz stays on Tier 0 · Starter. Their limits do not change.");
+    expect(c.tone).toBe("stop");
+  });
+  it("tells send-only from full", () => {
+    const walletId = "0190f0a2-0000-7000-8000-00000000abcd";
+    const sendOnly = consequences({ kind: "freeze", name: "Almaz", walletId, mode: "debit", currentMode: "none" });
+    expect(sendOnly.effects).toEqual([
+      "Almaz can no longer send money or cash out from wallet ••ABCD.",
+      "Money sent to them still arrives.",
+      "This starts the moment you confirm.",
+    ]);
+    const full = consequences({ kind: "freeze", name: "Almaz", walletId, mode: "full", currentMode: "debit" });
+    expect(full.effects[1]).toMatch(/refused until the wallet is unfrozen/);
+    const easing = consequences({ kind: "freeze", name: "Almaz", walletId, mode: "debit", currentMode: "full" });
+    expect(easing.effects[1]).toBe("Money sent to them starts arriving again.");
+  });
+});
+
+describe("reasonProblem", () => {
+  it("wants 3 to 200 characters after trimming", () => {
+    expect(reasonProblem("  ok ")).toMatch(/at least 3/);
+    expect(reasonProblem("Court order")).toBeNull();
+    expect(reasonProblem("x".repeat(201))).toMatch(/under 200/);
+  });
+});
+
+describe("formatting", () => {
+  it("formats money and limits", () => {
+    expect(formatETB(123_450)).toBe("ETB 1,234.50");
+    expect(formatETB(-500)).toBe("−ETB 5.00");
+    expect(formatLimit(2_500_000)).toBe("ETB 25,000");
+  });
+  it("groups Ethiopian numbers", () => {
+    expect(formatPhone("+251911223344")).toBe("+251 91 122 3344");
+    expect(formatPhone("+15551234567")).toBe("+15551234567");
+  });
+  it("labels tiers, ids, and KYC fields", () => {
+    expect(tierLabel(1)).toBe("Tier 1 · Verified");
+    expect(shortId("0190f0a2-0000-7000-8000-00000000abcd")).toBe("ABCD");
+    expect(fieldLabel("full_name")).toBe("Full name");
+    expect(fieldLabel("tin")).toBe("TIN");
   });
 });
