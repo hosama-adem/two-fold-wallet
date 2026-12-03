@@ -5,6 +5,8 @@ extends:
 apis:
   customer@v1:
     root: openapi.yaml
+  admin@v1:
+    root: admin-openapi.yaml
 
 rules:
   no-unused-components: warn

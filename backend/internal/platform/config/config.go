@@ -18,6 +18,10 @@ type Config struct {
 	JWTSigningKey      string
 	JWTKid             string
 	StaffJWTSigningKey string
+	// StaffTOTPKey seals staff TOTP secrets at rest. StaffAccessTTL is the
+	// console session; there is no staff refresh token.
+	StaffTOTPKey       string
+	StaffAccessTTL     time.Duration
 	AccessTokenTTL     time.Duration
 	RefreshTokenTTL    time.Duration
 	AuthRateLimitBurst int
@@ -48,6 +52,8 @@ func Load() (Config, error) {
 		JWTSigningKey:      normalizePEM(os.Getenv("JWT_SIGNING_KEY")),
 		JWTKid:             getenv("JWT_KID", "dev-1"),
 		StaffJWTSigningKey: os.Getenv("STAFF_JWT_SIGNING_KEY"),
+		StaffTOTPKey:       getenv("STAFF_TOTP_ENCRYPTION_KEY", "dev-only-change-me-staff-totp-encryption-key"),
+		StaffAccessTTL:     durationEnv("STAFF_ACCESS_TOKEN_TTL", 30*time.Minute),
 		AccessTokenTTL:      durationEnv("ACCESS_TOKEN_TTL", 15*time.Minute),
 		RefreshTokenTTL:     durationEnv("REFRESH_TOKEN_TTL", 30*24*time.Hour),
 		AuthRateLimitBurst:  int(int32Env("AUTH_RATE_LIMIT_BURST", 5)),
@@ -69,6 +75,9 @@ func Load() (Config, error) {
 	}
 	if cfg.StaffJWTSigningKey == "" {
 		return Config{}, fmt.Errorf("STAFF_JWT_SIGNING_KEY is required")
+	}
+	if cfg.AppEnv == "production" && strings.HasPrefix(cfg.StaffTOTPKey, "dev-only-") {
+		return Config{}, fmt.Errorf("STAFF_TOTP_ENCRYPTION_KEY must be set in production")
 	}
 
 	return cfg, nil

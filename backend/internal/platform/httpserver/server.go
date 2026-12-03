@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hosama-adem/twofold/backend/internal/admin"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
@@ -45,6 +46,7 @@ type Options struct {
 	Merchants     *merchant.Handler
 	Funding       *funding.Handler
 	Notifications *notification.Handler
+	Admin         *admin.Handler
 	// RequestTimeout overrides the per-request deadline. Zero keeps the
 	// standard 10s timeout. The concurrency suite raises it: a thousand
 	// transfers on one pair queue on the row lock, and that wait is the proof,
@@ -129,6 +131,9 @@ func (s *Server) routes(opts Options) {
 	}
 	if opts.Notifications != nil {
 		opts.Notifications.Mount(s.engine)
+	}
+	if opts.Admin != nil {
+		opts.Admin.Mount(s.engine)
 	}
 	s.engine.NoRoute(s.handleNotFound)
 }
