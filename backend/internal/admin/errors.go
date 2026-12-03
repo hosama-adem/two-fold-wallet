@@ -18,6 +18,10 @@ const (
 	CodeTOTPEnrolled       = "totp_already_enrolled"
 	CodeForbidden          = "forbidden"
 	CodeStaffExists        = "staff_exists"
+	CodeKYCDecided         = "kyc_already_decided"
+	CodeWalletClosed       = "wallet_closed"
+	CodeWalletNotFrozen    = "wallet_not_frozen"
+	CodeWalletFrozen       = "wallet_already_frozen"
 )
 
 // ErrAdminExists stops the bootstrap command once an admin is already active.
@@ -59,4 +63,21 @@ func forbidden() *httpx.Error {
 
 func staffExists() *httpx.Error {
 	return httpx.New(http.StatusConflict, CodeStaffExists, "Conflict", "A staff account with that email already exists.")
+}
+
+func kycDecided(status string) *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeKYCDecided, "Conflict",
+		fmt.Sprintf("This application was already %s. Refresh the queue.", status))
+}
+
+func walletClosed() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeWalletClosed, "Conflict", "This wallet is closed and cannot be frozen or unfrozen.")
+}
+
+func walletNotFrozen() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeWalletNotFrozen, "Conflict", "This wallet is not frozen.")
+}
+
+func walletAlreadyFrozen() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeWalletFrozen, "Conflict", "This wallet is already frozen that way.")
 }

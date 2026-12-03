@@ -17,6 +17,11 @@ info:
 
     Errors use RFC 9457 `application/problem+json`. Every response carries
     `Cache-Control: no-store`.
+
+    Every route checks the staff role. Decisions (KYC approve and reject,
+    wallet freeze and unfreeze) require a reason, and each one writes an
+    `audit_logs` row with the state before and after, in the same
+    transaction as the change. The response returns that row's `audit_id`.
   contact:
     name: Twofold
 servers:
@@ -25,6 +30,9 @@ servers:
 tags:
   - name: Staff auth
   - name: Staff
+  - name: Customers
+  - name: KYC review
+  - name: Wallet freeze
 security: []
 paths:
   /admin/v1/auth/login:
@@ -153,8 +161,263 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+  /admin/v1/users:
+    get:
+      tags: [Customers]
+      summary: Find customers by name, @handle, phone, or id (users.read)
+      description: |
+        One search box. Any part of a phone number works, typed locally
+        (`0911…`) or internationally (`+251911…`). An empty `q` lists the
+        newest sign-ups. At most 25 results.
+      operationId: searchCustomers
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          example: abebe
+      responses:
+        "200":
+          description: Matching customers, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/users/{id}:
+    get:
+      tags: [Customers]
+      summary: A customer's profile, wallets, KYC history, and recent activity (users.read)
+      operationId: getCustomer
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      responses:
+        "200":
+          description: Customer detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerDetail"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/users/{id}/staff-actions:
+    get:
+      tags: [Customers]
+      summary: What staff have done to this customer, newest first (audit.read)
+      operationId: listCustomerStaffActions
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      responses:
+        "200":
+          description: Audit rows written by staff about the customer, their wallets, and their KYC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffActionList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/kyc/submissions:
+    get:
+      tags: [KYC review]
+      summary: The KYC queue (kyc.review)
+      description: "`waiting` is oldest first, so whoever waited longest is next. `decided` is the 50 latest decisions."
+      operationId: listKycSubmissions
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: queue
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [waiting, decided]
+            default: waiting
+      responses:
+        "200":
+          description: KYC applications
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KycList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/kyc/submissions/{id}/approve:
+    post:
+      tags: [KYC review]
+      summary: Approve an application and raise the customer's tier (kyc.review)
+      description: The tier rises to the application's target tier. It never goes down.
+      operationId: approveKycSubmission
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Approved and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KycDecision"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/kyc/submissions/{id}/reject:
+    post:
+      tags: [KYC review]
+      summary: Reject an application; the tier stays as it is (kyc.review)
+      operationId: rejectKycSubmission
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Rejected and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KycDecision"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/wallets/{id}/freeze:
+    post:
+      tags: [Wallet freeze]
+      summary: Freeze a wallet, send-only or full (users.freeze)
+      description: |
+        `debit` is send-only: the wallet cannot send or cash out, but money
+        sent to it still arrives. `full` stops every movement. Freezing a
+        frozen wallet with the other mode switches it.
+      operationId: freezeWallet
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FreezeRequest"
+      responses:
+        "200":
+          description: Frozen and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletFreeze"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/wallets/{id}/unfreeze:
+    post:
+      tags: [Wallet freeze]
+      summary: Let a frozen wallet move money again (users.freeze)
+      operationId: unfreezeWallet
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Unfrozen and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletFreeze"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
 
 components:
+  parameters:
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
   securitySchemes:
     StaffBearer:
       type: http
@@ -350,3 +613,417 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StaffListItem"
+
+    KycTier:
+      type: integer
+      minimum: 0
+      maximum: 2
+
+    CustomerStatus:
+      type: string
+      enum: [pending_verification, active, suspended, closed]
+
+    CustomerSummary:
+      type: object
+      required: [id, phone, handle, display_name, kyc_tier, status, frozen, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        phone:
+          type: string
+          example: "+251911223344"
+        handle:
+          type: [string, "null"]
+        display_name:
+          type: string
+        kyc_tier:
+          $ref: "#/components/schemas/KycTier"
+        status:
+          $ref: "#/components/schemas/CustomerStatus"
+        frozen:
+          type: boolean
+          description: True when any of the customer's wallets is frozen.
+        created_at:
+          type: string
+          format: date-time
+
+    CustomerList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerSummary"
+
+    CustomerProfile:
+      type: object
+      required:
+        [id, phone, handle, display_name, kyc_tier, status, phone_verified_at, pin_set, pin_locked_until, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        phone:
+          type: string
+        handle:
+          type: [string, "null"]
+        display_name:
+          type: string
+        kyc_tier:
+          $ref: "#/components/schemas/KycTier"
+        status:
+          $ref: "#/components/schemas/CustomerStatus"
+        phone_verified_at:
+          type: [string, "null"]
+          format: date-time
+        pin_set:
+          type: boolean
+        pin_locked_until:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    WalletStatus:
+      type: string
+      enum: [active, frozen, closed]
+
+    FreezeMode:
+      type: string
+      enum: [none, debit, full]
+      description: "`debit` is send-only (still receives). `full` stops every movement."
+
+    CustomerWallet:
+      type: object
+      required:
+        [id, currency, status, freeze_mode, frozen_reason, ledger_balance_minor, held_minor, available_minor]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+          example: ETB
+        status:
+          $ref: "#/components/schemas/WalletStatus"
+        freeze_mode:
+          $ref: "#/components/schemas/FreezeMode"
+        frozen_reason:
+          type: [string, "null"]
+        ledger_balance_minor:
+          type: integer
+          format: int64
+        held_minor:
+          type: integer
+          format: int64
+        available_minor:
+          type: integer
+          format: int64
+
+    KycStatus:
+      type: string
+      enum: [submitted, approved, rejected]
+
+    CustomerKyc:
+      type: object
+      required: [id, target_tier, status, reason, reviewed_at, reviewer_name, created_at]
+      additionalProperties: false
+      description: One application, without the identity data in it.
+      properties:
+        id:
+          type: string
+          format: uuid
+        target_tier:
+          $ref: "#/components/schemas/KycTier"
+        status:
+          $ref: "#/components/schemas/KycStatus"
+        reason:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        reviewer_name:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    CustomerActivity:
+      type: object
+      required: [id, reference, kind, status, direction, amount_minor, fee_minor, currency, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        kind:
+          type: string
+          enum: [p2p, top_up, cash_out, merchant_payment, money_request, adjustment]
+        status:
+          type: string
+        direction:
+          type: string
+          enum: [in, out]
+          description: "`out` when the money left one of this customer's wallets."
+        amount_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    CustomerDetail:
+      type: object
+      required: [customer, wallets, kyc, activity]
+      additionalProperties: false
+      properties:
+        customer:
+          $ref: "#/components/schemas/CustomerProfile"
+        wallets:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerWallet"
+        kyc:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/CustomerKyc"
+        activity:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/CustomerActivity"
+
+    StaffActor:
+      type: object
+      required: [id, display_name, role]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/StaffRole"
+
+    StaffAction:
+      type: object
+      required: [id, action, target_type, target_id, summary, actor, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          example: wallet.frozen
+        target_type:
+          type: [string, "null"]
+        target_id:
+          type: [string, "null"]
+          format: uuid
+        summary:
+          type: object
+          description: The audit summary. Decisions carry `reason`, `before`, and `after`.
+          additionalProperties: true
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/StaffActor"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+
+    StaffActionList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffAction"
+
+    TierLimits:
+      type: object
+      required: [per_txn_minor, daily_minor, monthly_minor, max_balance_minor, can_withdraw]
+      additionalProperties: false
+      properties:
+        per_txn_minor:
+          type: integer
+          format: int64
+        daily_minor:
+          type: integer
+          format: int64
+        monthly_minor:
+          type: integer
+          format: int64
+        max_balance_minor:
+          type: integer
+          format: int64
+        can_withdraw:
+          type: boolean
+
+    KycApplicant:
+      type: object
+      required: [id, display_name, phone]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        phone:
+          type: string
+
+    KycItem:
+      type: object
+      required:
+        - id
+        - applicant
+        - current_tier
+        - target_tier
+        - target_limits
+        - data
+        - document_keys
+        - status
+        - reason
+        - reviewed_at
+        - reviewer_name
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        applicant:
+          $ref: "#/components/schemas/KycApplicant"
+        current_tier:
+          $ref: "#/components/schemas/KycTier"
+        target_tier:
+          $ref: "#/components/schemas/KycTier"
+        target_limits:
+          $ref: "#/components/schemas/TierLimits"
+        data:
+          type: object
+          description: What the customer submitted (full name, date of birth, national id, and business fields for tier 2).
+          additionalProperties: true
+        document_keys:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: "#/components/schemas/KycStatus"
+        reason:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        reviewer_name:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    KycList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/KycItem"
+
+    ReasonRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          example: National ID matches the selfie and the registry record.
+
+    FreezeRequest:
+      type: object
+      required: [mode, reason]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [debit, full]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          example: Fraud report from the bank, case 4411.
+
+    KycDecision:
+      type: object
+      required: [submission_id, user_id, status, tier_before, tier_after, reason, reviewed_at, audit_id]
+      additionalProperties: false
+      properties:
+        submission_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [approved, rejected]
+        tier_before:
+          $ref: "#/components/schemas/KycTier"
+        tier_after:
+          $ref: "#/components/schemas/KycTier"
+        reason:
+          type: string
+        reviewed_at:
+          type: string
+          format: date-time
+        audit_id:
+          type: string
+          format: uuid
+
+    WalletFreeze:
+      type: object
+      required: [wallet_id, user_id, status, freeze_mode, frozen_reason, updated_at, audit_id]
+      additionalProperties: false
+      properties:
+        wallet_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/WalletStatus"
+        freeze_mode:
+          $ref: "#/components/schemas/FreezeMode"
+        frozen_reason:
+          type: [string, "null"]
+        updated_at:
+          type: string
+          format: date-time
+        audit_id:
+          type: string
+          format: uuid

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
 	"github.com/hosama-adem/twofold/backend/internal/platform/ratelimit"
@@ -48,6 +49,17 @@ func (h *Handler) Mount(e *gin.Engine) {
 	staff.GET("/auth/me", h.Me)
 	staff.POST("/auth/logout", h.Logout)
 	staff.GET("/staff", RequirePermission(PermStaffManage), h.ListStaff)
+
+	staff.GET("/users", RequirePermission(PermUsersRead), h.SearchCustomers)
+	staff.GET("/users/:id", RequirePermission(PermUsersRead), h.GetCustomer)
+	staff.GET("/users/:id/staff-actions", RequirePermission(PermAuditRead), h.CustomerStaffActions)
+
+	staff.GET("/kyc/submissions", RequirePermission(PermKYCReview), h.ListKYC)
+	staff.POST("/kyc/submissions/:id/approve", RequirePermission(PermKYCReview), h.ApproveKYC)
+	staff.POST("/kyc/submissions/:id/reject", RequirePermission(PermKYCReview), h.RejectKYC)
+
+	staff.POST("/wallets/:id/freeze", RequirePermission(PermUsersFreeze), h.FreezeWallet)
+	staff.POST("/wallets/:id/unfreeze", RequirePermission(PermUsersFreeze), h.UnfreezeWallet)
 }
 
 // RequireStaff admits a valid console access token for an active, enrolled
@@ -161,6 +173,129 @@ func (h *Handler) ListStaff(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// SearchCustomers handles GET /admin/v1/users?q=.
+func (h *Handler) SearchCustomers(c *gin.Context) {
+	items, err := h.svc.SearchCustomers(c.Request.Context(), c.Query("q"))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// GetCustomer handles GET /admin/v1/users/:id.
+func (h *Handler) GetCustomer(c *gin.Context) {
+	id, ok := pathID(c, customerNotFound())
+	if !ok {
+		return
+	}
+	out, err := h.svc.GetCustomer(c.Request.Context(), id)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// CustomerStaffActions handles GET /admin/v1/users/:id/staff-actions.
+func (h *Handler) CustomerStaffActions(c *gin.Context) {
+	id, ok := pathID(c, customerNotFound())
+	if !ok {
+		return
+	}
+	items, err := h.svc.CustomerStaffActions(c.Request.Context(), id)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// ListKYC handles GET /admin/v1/kyc/submissions?queue=waiting|decided.
+func (h *Handler) ListKYC(c *gin.Context) {
+	items, err := h.svc.ListKYC(c.Request.Context(), KYCQueue(c.Query("queue")))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// ApproveKYC handles POST /admin/v1/kyc/submissions/:id/approve.
+func (h *Handler) ApproveKYC(c *gin.Context) { h.decideKYC(c, true) }
+
+// RejectKYC handles POST /admin/v1/kyc/submissions/:id/reject.
+func (h *Handler) RejectKYC(c *gin.Context) { h.decideKYC(c, false) }
+
+func (h *Handler) decideKYC(c *gin.Context, approve bool) {
+	id, ok := pathID(c, httpx.NotFound("KYC application not found."))
+	if !ok {
+		return
+	}
+	var in ReasonInput
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	out, err := h.svc.DecideKYC(c.Request.Context(), p, id, approve, in, meta(c))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// FreezeWallet handles POST /admin/v1/wallets/:id/freeze.
+func (h *Handler) FreezeWallet(c *gin.Context) {
+	id, ok := pathID(c, httpx.NotFound("Wallet not found."))
+	if !ok {
+		return
+	}
+	var in FreezeInput
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	out, err := h.svc.FreezeWallet(c.Request.Context(), p, id, in, meta(c))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// UnfreezeWallet handles POST /admin/v1/wallets/:id/unfreeze.
+func (h *Handler) UnfreezeWallet(c *gin.Context) {
+	id, ok := pathID(c, httpx.NotFound("Wallet not found."))
+	if !ok {
+		return
+	}
+	var in ReasonInput
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	out, err := h.svc.UnfreezeWallet(c.Request.Context(), p, id, in, meta(c))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// pathID reads the :id segment. A malformed id names nothing, so it is a 404.
+func pathID(c *gin.Context, notFound *httpx.Error) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.WriteError(c, notFound)
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 func (h *Handler) allow(c *gin.Context, route, key string) bool {
