@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { fieldLabel } from "@/lib/customers";
-import { formatETB, formatLimit, formatPhone, shortId, tierLabel } from "@/lib/format";
+import { formatAgo, formatETB, formatLimit, formatPhone, shortId, tierLabel } from "@/lib/format";
+import {
+  accountLabel,
+  addsUp,
+  column,
+  describeTransaction,
+  EMPTY_FILTERS,
+  filtersFromParams,
+  filtersToParams,
+  mismatchDetail,
+  sumColumns,
+} from "@/lib/ledger";
 import { isActive, NAV, navFor } from "@/lib/nav";
 import { consequences, reasonProblem, type TierLimits } from "@/lib/review";
 import { ApiError, describeProblem } from "@/lib/problem";
@@ -14,7 +25,11 @@ describe("navFor", () => {
   });
 
   it("shows finance the books and nothing about people", () => {
-    expect(navFor(["ledger.read", "reports.read"]).map((i) => i.label)).toEqual(["Overview", "Ledger", "Reports"]);
+    expect(navFor(["ledger.read", "reports.read"]).map((i) => i.label)).toEqual([
+      "Overview",
+      "Transactions",
+      "Integrity",
+    ]);
   });
 
   it("shows staff management to admins only", () => {
@@ -162,5 +177,93 @@ describe("formatting", () => {
     expect(shortId("0190f0a2-0000-7000-8000-00000000abcd")).toBe("ABCD");
     expect(fieldLabel("full_name")).toBe("Full name");
     expect(fieldLabel("tin")).toBe("TIN");
+  });
+});
+
+describe("ledger", () => {
+  const line = (debit: number | null, credit: number | null, owner: string | null = null) => ({
+    id: crypto.randomUUID(),
+    account: {
+      id: crypto.randomUUID(),
+      code: owner ? "wallet" : "fee_revenue",
+      type: owner ? ("liability" as const) : ("revenue" as const),
+      owner_user_id: owner ? crypto.randomUUID() : null,
+      owner_name: owner,
+      merchant_name: null,
+    },
+    debit_minor: debit,
+    credit_minor: credit,
+    currency: "ETB",
+    balance_after_minor: owner ? 0 : null,
+  });
+
+  it("adds each column from the lines and nets to zero", () => {
+    const lines = [line(10_250, null, "Almaz"), line(null, 10_000, "Biruk"), line(null, 250)];
+    expect(sumColumns(lines)).toEqual([{ currency: "ETB", debit: 10_250, credit: 10_250, net: 0 }]);
+    expect(addsUp(lines)).toBe(true);
+  });
+
+  it("catches a journal that is off, one-sided, or empty", () => {
+    expect(addsUp([line(10_250, null, "Almaz"), line(null, 10_000, "Biruk")])).toBe(false);
+    expect(addsUp([line(null, 0), line(null, 0)])).toBe(false);
+    expect(addsUp([])).toBe(false);
+  });
+
+  it("names accounts the way people do", () => {
+    expect(accountLabel(line(1, null, "Almaz").account)).toBe("Almaz’s wallet");
+    expect(accountLabel(line(1, null).account)).toBe("Fee revenue");
+    expect(accountLabel({ ...line(1, null, "Abebe").account, merchant_name: "Kaldi’s" })).toBe("Kaldi’s (shop wallet)");
+    expect(accountLabel({ ...line(1, null).account, code: "something_new" })).toBe("something_new");
+  });
+
+  it("shows a ledger column as plain numbers", () => {
+    expect(column(123_450)).toBe("1,234.50");
+    expect(column(null)).toBe("");
+  });
+
+  it("says what happened in one sentence", () => {
+    const base = {
+      id: "t",
+      reference: "TF-1",
+      status: "completed" as const,
+      amount_minor: 50_000,
+      fee_minor: 500,
+      currency: "ETB",
+      created_at: "2026-12-03T07:00:00Z",
+      completed_at: null,
+      note: null,
+      initiator: null,
+      from: { user_id: "a", display_name: "Almaz", wallet_id: "wa" },
+      to: { user_id: "b", display_name: "Biruk", wallet_id: "wb" },
+    };
+    expect(describeTransaction({ ...base, kind: "p2p" })).toBe("Almaz sent ETB 500.00 to Biruk, with a ETB 5.00 fee.");
+    expect(describeTransaction({ ...base, kind: "top_up", from: null, fee_minor: 0 })).toBe(
+      "Biruk topped up ETB 500.00 from a payment provider.",
+    );
+  });
+
+  it("explains mismatches", () => {
+    expect(mismatchDetail({ type: "balance_cache", code: "wallet:x", cached_minor: 100, recomputed_minor: 90 })).toBe(
+      "wallet:x: shows ETB 1.00, postings add up to ETB 0.90",
+    );
+    expect(mismatchDetail({ type: "missing_in_books", provider_ref: "sim_1", detail: "rail collection" })).toBe(
+      "sim_1 · rail collection",
+    );
+  });
+
+  it("keeps explorer filters in the address bar", () => {
+    const f = filtersFromParams(new URLSearchParams("q=TF-7K&status=reversed&kind=gift&from=2026-12-01"));
+    expect(f).toEqual({ ...EMPTY_FILTERS, q: "TF-7K", status: "reversed", from: "2026-12-01" });
+    expect(filtersToParams(f).toString()).toBe("q=TF-7K&status=reversed&from=2026-12-01");
+  });
+});
+
+describe("formatAgo", () => {
+  const now = new Date("2026-12-03T12:00:00Z");
+  it("speaks in minutes, hours, then days", () => {
+    expect(formatAgo("2026-12-03T11:59:50Z", now)).toBe("just now");
+    expect(formatAgo("2026-12-03T11:55:00Z", now)).toBe("5 minutes ago");
+    expect(formatAgo("2026-12-03T09:00:00Z", now)).toBe("3 hours ago");
+    expect(formatAgo("2026-12-02T10:00:00Z", now)).toBe("yesterday");
   });
 });

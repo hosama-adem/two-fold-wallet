@@ -58,6 +58,13 @@ export function describeProblem(err: unknown): { message: string; recovery: Reco
       return { message: "This wallet is not frozen any more. The page has been refreshed.", recovery: "restart" };
     case "wallet_closed":
       return { message: "This wallet is closed. Closed wallets cannot be frozen or unfrozen.", recovery: "restart" };
+    case "check_unavailable":
+      return {
+        message: "This check cannot run from here. It still runs every night on its own.",
+        recovery: "retry",
+      };
+    case "check_failed":
+      return { message: "The check could not start. Wait a minute and run it again.", recovery: "retry" };
     default:
       return { message: err.problem.detail ?? "Something went wrong. Try again.", recovery: "retry" };
   }

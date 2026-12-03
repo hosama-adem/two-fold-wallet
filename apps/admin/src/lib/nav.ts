@@ -16,8 +16,8 @@ export const NAV: readonly NavItem[] = [
   { label: "Overview", href: "/", icon: "overview", permission: null, status: "ready" },
   { label: "Customers", href: "/customers", icon: "users", permission: "users.read", status: "ready" },
   { label: "KYC review", href: "/kyc", icon: "kyc", permission: "kyc.review", status: "ready" },
-  { label: "Ledger", href: "/ledger", icon: "ledger", permission: "ledger.read", status: "soon" },
-  { label: "Reports", href: "/reports", icon: "reports", permission: "reports.read", status: "soon" },
+  { label: "Transactions", href: "/transactions", icon: "ledger", permission: "ledger.read", status: "ready" },
+  { label: "Integrity", href: "/integrity", icon: "reports", permission: "reports.read", status: "ready" },
   { label: "Audit trail", href: "/audit", icon: "audit", permission: "audit.read", status: "soon" },
   { label: "Staff", href: "/staff", icon: "staff", permission: "staff.manage", status: "ready" },
 ];

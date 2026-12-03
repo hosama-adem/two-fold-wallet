@@ -44,6 +44,18 @@ export function tierLabel(tier: number): string {
   return `Tier ${tier} · ${tierName(tier)}`;
 }
 
+const AGO = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** "3 minutes ago", "yesterday", "5 days ago". */
+export function formatAgo(iso: string, now: Date = new Date()): string {
+  const seconds = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 45) return "just now";
+  if (abs < 3600) return AGO.format(Math.round(seconds / 60), "minute");
+  if (abs < 86_400) return AGO.format(Math.round(seconds / 3600), "hour");
+  return AGO.format(Math.round(seconds / 86_400), "day");
+}
+
 /** The last four of an id, for telling wallets apart out loud. */
 export function shortId(id: string): string {
   return id.replace(/-/g, "").slice(-4).toUpperCase();
