@@ -33,6 +33,8 @@ tags:
   - name: Customers
   - name: KYC review
   - name: Wallet freeze
+  - name: Transactions
+  - name: Integrity
 security: []
 paths:
   /admin/v1/auth/login:
@@ -406,6 +408,163 @@ paths:
         "409":
           $ref: "#/components/responses/Problem"
         "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/transactions:
+    get:
+      tags: [Transactions]
+      summary: Find transactions by reference, person, status, kind, and day (ledger.read)
+      description: |
+        Newest first, 50 per page. `q` matches part of a reference, the
+        transaction id, or the person on either side (name, @handle, any part
+        of a phone number). Every other parameter narrows the result. `from`
+        and `to` are Addis Ababa calendar days and both are inclusive. Pass
+        `next_cursor` back as `cursor` for the next page.
+      operationId: searchTransactions
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          example: TF-7K2M
+        - name: user_id
+          in: query
+          required: false
+          description: Only transactions this customer sent, received, or started.
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/TransactionStatus"
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/TransactionKind"
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          example: "2026-12-03"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPage"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/transactions/{id}:
+    get:
+      tags: [Transactions]
+      summary: One transaction, both sides of the book, and the provider payment (ledger.read)
+      description: |
+        Every journal posted for the transaction, including a reversal. Each
+        journal lists its lines in a debit and a credit column with the
+        column totals. `net_minor` is debits minus credits and is zero in a
+        balanced journal; the database refuses any other.
+      operationId: getTransaction
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      responses:
+        "200":
+          description: Transaction detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionDetail"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/integrity:
+    get:
+      tags: [Integrity]
+      summary: Latest drift and settlement reports and recent history (reports.read)
+      description: |
+        Drift compares every cached balance with the sum of its postings and
+        all debits with all credits. Settlement compares the provider's daily
+        file with our provider payments. Both only write reports; neither
+        changes a balance.
+      operationId: getIntegrity
+      security:
+        - StaffBearer: []
+      responses:
+        "200":
+          description: Integrity overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrityOverview"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/integrity/checks:
+    post:
+      tags: [Integrity]
+      summary: Run a drift or settlement check now (reports.read)
+      description: |
+        Runs the same job the nightly schedule runs and returns the report it
+        wrote, even when the run itself failed (status `error`). The run is
+        audited. `503 check_unavailable` means this server cannot run that
+        check (no provider configured for settlement).
+      operationId: runIntegrityCheck
+      security:
+        - StaffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckRequest"
+      responses:
+        "200":
+          description: The report the run wrote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckRun"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
           $ref: "#/components/responses/Problem"
 
 components:
@@ -1024,6 +1183,428 @@ components:
         updated_at:
           type: string
           format: date-time
+        audit_id:
+          type: string
+          format: uuid
+
+    TransactionStatus:
+      type: string
+      enum: [pending, processing, needs_review, completed, failed, reversed, expired, cancelled]
+
+    TransactionKind:
+      type: string
+      enum: [p2p, top_up, cash_out, merchant_payment, money_request, adjustment]
+
+    TxParty:
+      type: object
+      required: [user_id, display_name, wallet_id]
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        wallet_id:
+          type: string
+          format: uuid
+
+    TransactionSummary:
+      type: object
+      required: [id, reference, kind, status, amount_minor, fee_minor, currency, created_at, completed_at, from, to]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TransactionKind"
+        status:
+          $ref: "#/components/schemas/TransactionStatus"
+        amount_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+        from:
+          description: The wallet the money left. Empty for a top-up.
+          oneOf:
+            - $ref: "#/components/schemas/TxParty"
+            - type: "null"
+        to:
+          description: The wallet the money reached. Empty for a cash-out.
+          oneOf:
+            - $ref: "#/components/schemas/TxParty"
+            - type: "null"
+
+    TransactionPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionSummary"
+        next_cursor:
+          type: [string, "null"]
+          description: Pass as `cursor` for the next page. Null on the last page.
+
+    TransactionRecord:
+      type: object
+      required: [id, reference, kind, status, amount_minor, fee_minor, currency, created_at, completed_at, from, to, note, initiator]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TransactionKind"
+        status:
+          $ref: "#/components/schemas/TransactionStatus"
+        amount_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+        from:
+          oneOf:
+            - $ref: "#/components/schemas/TxParty"
+            - type: "null"
+        to:
+          oneOf:
+            - $ref: "#/components/schemas/TxParty"
+            - type: "null"
+        note:
+          type: [string, "null"]
+        initiator:
+          oneOf:
+            - type: object
+              required: [user_id, display_name]
+              additionalProperties: false
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                display_name:
+                  type: string
+            - type: "null"
+
+    LedgerAccount:
+      type: object
+      required: [id, code, type, owner_user_id, owner_name, merchant_name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          example: fee_revenue
+        type:
+          type: string
+          enum: [asset, liability, revenue, expense, equity]
+        owner_user_id:
+          type: [string, "null"]
+          format: uuid
+          description: The customer whose wallet this is. Null for a platform account.
+        owner_name:
+          type: [string, "null"]
+        merchant_name:
+          type: [string, "null"]
+          description: Set when the owner is a merchant.
+
+    JournalLine:
+      type: object
+      required: [id, account, debit_minor, credit_minor, currency, balance_after_minor]
+      additionalProperties: false
+      description: One posting. Exactly one of `debit_minor` and `credit_minor` is set.
+      properties:
+        id:
+          type: string
+          format: uuid
+        account:
+          $ref: "#/components/schemas/LedgerAccount"
+        debit_minor:
+          type: [integer, "null"]
+          format: int64
+        credit_minor:
+          type: [integer, "null"]
+          format: int64
+        currency:
+          type: string
+        balance_after_minor:
+          type: [integer, "null"]
+          format: int64
+          description: |
+            The customer wallet's balance after this line. Null for platform
+            accounts, which are posted without a row lock.
+
+    JournalTotal:
+      type: object
+      required: [currency, debit_minor, credit_minor, net_minor]
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        debit_minor:
+          type: integer
+          format: int64
+        credit_minor:
+          type: integer
+          format: int64
+        net_minor:
+          type: integer
+          format: int64
+          description: Debits minus credits. Zero when the journal balances.
+
+    Journal:
+      type: object
+      required: [id, kind, description, reverses_journal_id, reversed_by_journal_id, created_at, lines, totals, balanced]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [p2p, top_up, cash_out, merchant_payment, money_request, adjustment, reversal]
+        description:
+          type: [string, "null"]
+        reverses_journal_id:
+          type: [string, "null"]
+          format: uuid
+        reversed_by_journal_id:
+          type: [string, "null"]
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/JournalLine"
+        totals:
+          type: array
+          description: One entry per currency on the journal.
+          items:
+            $ref: "#/components/schemas/JournalTotal"
+        balanced:
+          type: boolean
+
+    ProviderPayment:
+      type: object
+      required: [id, provider, direction, provider_ref, status, amount_minor, currency, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum: [telebirr, chapa, simulator]
+        direction:
+          type: string
+          enum: [collection, payout]
+        provider_ref:
+          type: string
+        status:
+          type: string
+          enum: [pending, succeeded, failed, expired]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TransactionDetail:
+      type: object
+      required: [transaction, journals, provider_payment]
+      additionalProperties: false
+      properties:
+        transaction:
+          $ref: "#/components/schemas/TransactionRecord"
+        journals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Journal"
+        provider_payment:
+          oneOf:
+            - $ref: "#/components/schemas/ProviderPayment"
+            - type: "null"
+
+    IntegrityKind:
+      type: string
+      enum: [drift, settlement]
+
+    IntegrityMismatch:
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [balance_cache, global_imbalance, missing_in_books, missing_in_provider, field_mismatch, error]
+        account_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        cached_minor:
+          type: integer
+          format: int64
+        recomputed_minor:
+          type: integer
+          format: int64
+        debits_minor:
+          type: integer
+          format: int64
+        credits_minor:
+          type: integer
+          format: int64
+        provider_ref:
+          type: string
+        detail:
+          type: string
+
+    IntegrityReportSummary:
+      type: object
+      required: [id, kind, status, started_at, finished_at, accounts_checked, provider, report_date, mismatch_count, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/IntegrityKind"
+        status:
+          $ref: "#/components/schemas/IntegrityStatus"
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        accounts_checked:
+          type: integer
+          description: Accounts for drift, provider payments for settlement.
+        provider:
+          type: [string, "null"]
+        report_date:
+          type: [string, "null"]
+          format: date
+        mismatch_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    IntegrityStatus:
+      type: string
+      enum: [ok, mismatch, error]
+
+    IntegrityReport:
+      type: object
+      required: [id, kind, status, started_at, finished_at, accounts_checked, provider, report_date, mismatch_count, created_at, mismatches]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/IntegrityKind"
+        status:
+          $ref: "#/components/schemas/IntegrityStatus"
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        accounts_checked:
+          type: integer
+        provider:
+          type: [string, "null"]
+        report_date:
+          type: [string, "null"]
+          format: date
+        mismatch_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        mismatches:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntegrityMismatch"
+
+    IntegrityOverview:
+      type: object
+      required: [drift, settlement, recent, runnable]
+      additionalProperties: false
+      properties:
+        drift:
+          oneOf:
+            - $ref: "#/components/schemas/IntegrityReport"
+            - type: "null"
+        settlement:
+          oneOf:
+            - $ref: "#/components/schemas/IntegrityReport"
+            - type: "null"
+        recent:
+          type: array
+          description: The last 20 reports of either kind, newest first.
+          items:
+            $ref: "#/components/schemas/IntegrityReportSummary"
+        runnable:
+          type: array
+          description: The checks this server can run on demand.
+          items:
+            $ref: "#/components/schemas/IntegrityKind"
+
+    CheckRequest:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/IntegrityKind"
+
+    CheckRun:
+      type: object
+      required: [report, audit_id]
+      additionalProperties: false
+      properties:
+        report:
+          $ref: "#/components/schemas/IntegrityReport"
         audit_id:
           type: string
           format: uuid
