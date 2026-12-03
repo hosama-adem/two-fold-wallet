@@ -7,6 +7,7 @@ package admindb
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -162,6 +163,107 @@ func (q *Queries) CreateStaffSession(ctx context.Context, arg CreateStaffSession
 	return i, err
 }
 
+const customerExists = `-- name: CustomerExists :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)::boolean
+`
+
+func (q *Queries) CustomerExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, customerExists, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const decideKYCSubmission = `-- name: DecideKYCSubmission :one
+UPDATE kyc_submissions
+SET status = $1,
+    reviewed_by = $2,
+    reviewed_at = $3,
+    reason = $4
+WHERE id = $5
+  AND status = 'submitted'
+RETURNING id, user_id, target_tier, data, document_keys, status, reviewed_by, reviewed_at, reason, created_at
+`
+
+type DecideKYCSubmissionParams struct {
+	Status  string     `json:"status"`
+	StaffID *uuid.UUID `json:"staff_id"`
+	Now     *time.Time `json:"now"`
+	Reason  *string    `json:"reason"`
+	ID      uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) DecideKYCSubmission(ctx context.Context, arg DecideKYCSubmissionParams) (KycSubmission, error) {
+	row := q.db.QueryRow(ctx, decideKYCSubmission,
+		arg.Status,
+		arg.StaffID,
+		arg.Now,
+		arg.Reason,
+		arg.ID,
+	)
+	var i KycSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TargetTier,
+		&i.Data,
+		&i.DocumentKeys,
+		&i.Status,
+		&i.ReviewedBy,
+		&i.ReviewedAt,
+		&i.Reason,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getCustomer = `-- name: GetCustomer :one
+SELECT
+    id,
+    phone_e164,
+    handle,
+    display_name,
+    kyc_tier,
+    status,
+    phone_verified_at,
+    (pin_hash IS NOT NULL)::boolean AS pin_set,
+    pin_locked_until,
+    created_at
+FROM users
+WHERE id = $1
+`
+
+type GetCustomerRow struct {
+	ID              uuid.UUID  `json:"id"`
+	PhoneE164       string     `json:"phone_e164"`
+	Handle          *string    `json:"handle"`
+	DisplayName     string     `json:"display_name"`
+	KycTier         int16      `json:"kyc_tier"`
+	Status          string     `json:"status"`
+	PhoneVerifiedAt *time.Time `json:"phone_verified_at"`
+	PinSet          bool       `json:"pin_set"`
+	PinLockedUntil  *time.Time `json:"pin_locked_until"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+func (q *Queries) GetCustomer(ctx context.Context, id uuid.UUID) (GetCustomerRow, error) {
+	row := q.db.QueryRow(ctx, getCustomer, id)
+	var i GetCustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.PhoneE164,
+		&i.Handle,
+		&i.DisplayName,
+		&i.KycTier,
+		&i.Status,
+		&i.PhoneVerifiedAt,
+		&i.PinSet,
+		&i.PinLockedUntil,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getStaffByEmail = `-- name: GetStaffByEmail :one
 SELECT id, email, display_name, password_hash, role, status, totp_secret, totp_nonce, totp_enrolled_at, totp_pending_secret, totp_pending_nonce, totp_last_step, failed_attempts, locked_until, created_at, updated_at FROM staff_users
 WHERE email = $1
@@ -295,6 +397,426 @@ func (q *Queries) InsertStaff(ctx context.Context, arg InsertStaffParams) (Staff
 	return i, err
 }
 
+const listCustomerActivity = `-- name: ListCustomerActivity :many
+WITH mine AS (
+    SELECT id FROM wallets WHERE user_id = $1::uuid
+)
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.created_at,
+    (t.from_wallet_id IS NOT NULL AND t.from_wallet_id IN (SELECT id FROM mine))::boolean AS outgoing
+FROM transactions t
+WHERE t.initiator_user_id = $1::uuid
+   OR t.from_wallet_id IN (SELECT id FROM mine)
+   OR t.to_wallet_id IN (SELECT id FROM mine)
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT 20
+`
+
+type ListCustomerActivityRow struct {
+	ID          uuid.UUID `json:"id"`
+	Reference   string    `json:"reference"`
+	Kind        string    `json:"kind"`
+	Status      string    `json:"status"`
+	AmountMinor int64     `json:"amount_minor"`
+	FeeMinor    int64     `json:"fee_minor"`
+	Currency    string    `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+	Outgoing    bool      `json:"outgoing"`
+}
+
+// The customer's side of each transaction: outgoing when the money left one
+// of their wallets.
+func (q *Queries) ListCustomerActivity(ctx context.Context, userID uuid.UUID) ([]ListCustomerActivityRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerActivity, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCustomerActivityRow{}
+	for rows.Next() {
+		var i ListCustomerActivityRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reference,
+			&i.Kind,
+			&i.Status,
+			&i.AmountMinor,
+			&i.FeeMinor,
+			&i.Currency,
+			&i.CreatedAt,
+			&i.Outgoing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCustomerKYC = `-- name: ListCustomerKYC :many
+SELECT
+    k.id,
+    k.target_tier,
+    k.status,
+    k.reason,
+    k.reviewed_at,
+    k.created_at,
+    s.display_name AS reviewer_name
+FROM kyc_submissions k
+LEFT JOIN staff_users s ON s.id = k.reviewed_by
+WHERE k.user_id = $1
+ORDER BY k.created_at DESC, k.id DESC
+LIMIT 10
+`
+
+type ListCustomerKYCRow struct {
+	ID           uuid.UUID  `json:"id"`
+	TargetTier   int16      `json:"target_tier"`
+	Status       string     `json:"status"`
+	Reason       *string    `json:"reason"`
+	ReviewedAt   *time.Time `json:"reviewed_at"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ReviewerName *string    `json:"reviewer_name"`
+}
+
+func (q *Queries) ListCustomerKYC(ctx context.Context, userID uuid.UUID) ([]ListCustomerKYCRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerKYC, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCustomerKYCRow{}
+	for rows.Next() {
+		var i ListCustomerKYCRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TargetTier,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewedAt,
+			&i.CreatedAt,
+			&i.ReviewerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCustomerStaffActions = `-- name: ListCustomerStaffActions :many
+SELECT
+    a.id,
+    a.action,
+    a.target_type,
+    a.target_id,
+    a.summary,
+    a.created_at,
+    a.actor_staff_id,
+    s.display_name AS actor_name,
+    s.role AS actor_role
+FROM audit_logs a
+LEFT JOIN staff_users s ON s.id = a.actor_staff_id
+WHERE a.actor_kind = 'staff'
+  AND (
+      a.target_id = $1::uuid
+      OR a.target_id IN (SELECT w.id FROM wallets w WHERE w.user_id = $1::uuid)
+      OR a.target_id IN (SELECT k.id FROM kyc_submissions k WHERE k.user_id = $1::uuid)
+  )
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT 50
+`
+
+type ListCustomerStaffActionsRow struct {
+	ID           uuid.UUID       `json:"id"`
+	Action       string          `json:"action"`
+	TargetType   *string         `json:"target_type"`
+	TargetID     *uuid.UUID      `json:"target_id"`
+	Summary      json.RawMessage `json:"summary"`
+	CreatedAt    time.Time       `json:"created_at"`
+	ActorStaffID *uuid.UUID      `json:"actor_staff_id"`
+	ActorName    *string         `json:"actor_name"`
+	ActorRole    *string         `json:"actor_role"`
+}
+
+// Staff actions on the customer, their wallets, and their KYC submissions.
+func (q *Queries) ListCustomerStaffActions(ctx context.Context, userID uuid.UUID) ([]ListCustomerStaffActionsRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerStaffActions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCustomerStaffActionsRow{}
+	for rows.Next() {
+		var i ListCustomerStaffActionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Summary,
+			&i.CreatedAt,
+			&i.ActorStaffID,
+			&i.ActorName,
+			&i.ActorRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCustomerWallets = `-- name: ListCustomerWallets :many
+SELECT
+    wallet_id,
+    currency,
+    status,
+    freeze_mode,
+    frozen_reason,
+    ledger_balance_minor,
+    held_minor,
+    available_minor
+FROM wallet_balances
+WHERE user_id = $1
+ORDER BY currency
+`
+
+type ListCustomerWalletsRow struct {
+	WalletID           uuid.UUID `json:"wallet_id"`
+	Currency           string    `json:"currency"`
+	Status             string    `json:"status"`
+	FreezeMode         string    `json:"freeze_mode"`
+	FrozenReason       *string   `json:"frozen_reason"`
+	LedgerBalanceMinor int64     `json:"ledger_balance_minor"`
+	HeldMinor          int64     `json:"held_minor"`
+	AvailableMinor     int64     `json:"available_minor"`
+}
+
+func (q *Queries) ListCustomerWallets(ctx context.Context, userID uuid.UUID) ([]ListCustomerWalletsRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerWallets, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCustomerWalletsRow{}
+	for rows.Next() {
+		var i ListCustomerWalletsRow
+		if err := rows.Scan(
+			&i.WalletID,
+			&i.Currency,
+			&i.Status,
+			&i.FreezeMode,
+			&i.FrozenReason,
+			&i.LedgerBalanceMinor,
+			&i.HeldMinor,
+			&i.AvailableMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKYCDecided = `-- name: ListKYCDecided :many
+SELECT
+    k.id,
+    k.user_id,
+    k.target_tier,
+    k.data,
+    k.document_keys,
+    k.status,
+    k.reason,
+    k.reviewed_at,
+    k.created_at,
+    u.display_name,
+    u.phone_e164,
+    u.kyc_tier AS current_tier,
+    tl.per_txn_minor,
+    tl.daily_minor,
+    tl.monthly_minor,
+    tl.max_balance_minor,
+    tl.can_withdraw,
+    s.display_name AS reviewer_name
+FROM kyc_submissions k
+JOIN users u ON u.id = k.user_id
+JOIN tier_limits tl ON tl.tier = k.target_tier
+LEFT JOIN staff_users s ON s.id = k.reviewed_by
+WHERE k.status <> 'submitted'
+ORDER BY k.reviewed_at DESC, k.id DESC
+LIMIT 50
+`
+
+type ListKYCDecidedRow struct {
+	ID              uuid.UUID       `json:"id"`
+	UserID          uuid.UUID       `json:"user_id"`
+	TargetTier      int16           `json:"target_tier"`
+	Data            json.RawMessage `json:"data"`
+	DocumentKeys    []string        `json:"document_keys"`
+	Status          string          `json:"status"`
+	Reason          *string         `json:"reason"`
+	ReviewedAt      *time.Time      `json:"reviewed_at"`
+	CreatedAt       time.Time       `json:"created_at"`
+	DisplayName     string          `json:"display_name"`
+	PhoneE164       string          `json:"phone_e164"`
+	CurrentTier     int16           `json:"current_tier"`
+	PerTxnMinor     int64           `json:"per_txn_minor"`
+	DailyMinor      int64           `json:"daily_minor"`
+	MonthlyMinor    int64           `json:"monthly_minor"`
+	MaxBalanceMinor int64           `json:"max_balance_minor"`
+	CanWithdraw     bool            `json:"can_withdraw"`
+	ReviewerName    *string         `json:"reviewer_name"`
+}
+
+func (q *Queries) ListKYCDecided(ctx context.Context) ([]ListKYCDecidedRow, error) {
+	rows, err := q.db.Query(ctx, listKYCDecided)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKYCDecidedRow{}
+	for rows.Next() {
+		var i ListKYCDecidedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.TargetTier,
+			&i.Data,
+			&i.DocumentKeys,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewedAt,
+			&i.CreatedAt,
+			&i.DisplayName,
+			&i.PhoneE164,
+			&i.CurrentTier,
+			&i.PerTxnMinor,
+			&i.DailyMinor,
+			&i.MonthlyMinor,
+			&i.MaxBalanceMinor,
+			&i.CanWithdraw,
+			&i.ReviewerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKYCQueue = `-- name: ListKYCQueue :many
+SELECT
+    k.id,
+    k.user_id,
+    k.target_tier,
+    k.data,
+    k.document_keys,
+    k.status,
+    k.reason,
+    k.reviewed_at,
+    k.created_at,
+    u.display_name,
+    u.phone_e164,
+    u.kyc_tier AS current_tier,
+    tl.per_txn_minor,
+    tl.daily_minor,
+    tl.monthly_minor,
+    tl.max_balance_minor,
+    tl.can_withdraw,
+    s.display_name AS reviewer_name
+FROM kyc_submissions k
+JOIN users u ON u.id = k.user_id
+JOIN tier_limits tl ON tl.tier = k.target_tier
+LEFT JOIN staff_users s ON s.id = k.reviewed_by
+WHERE k.status = 'submitted'
+ORDER BY k.created_at, k.id
+LIMIT 50
+`
+
+type ListKYCQueueRow struct {
+	ID              uuid.UUID       `json:"id"`
+	UserID          uuid.UUID       `json:"user_id"`
+	TargetTier      int16           `json:"target_tier"`
+	Data            json.RawMessage `json:"data"`
+	DocumentKeys    []string        `json:"document_keys"`
+	Status          string          `json:"status"`
+	Reason          *string         `json:"reason"`
+	ReviewedAt      *time.Time      `json:"reviewed_at"`
+	CreatedAt       time.Time       `json:"created_at"`
+	DisplayName     string          `json:"display_name"`
+	PhoneE164       string          `json:"phone_e164"`
+	CurrentTier     int16           `json:"current_tier"`
+	PerTxnMinor     int64           `json:"per_txn_minor"`
+	DailyMinor      int64           `json:"daily_minor"`
+	MonthlyMinor    int64           `json:"monthly_minor"`
+	MaxBalanceMinor int64           `json:"max_balance_minor"`
+	CanWithdraw     bool            `json:"can_withdraw"`
+	ReviewerName    *string         `json:"reviewer_name"`
+}
+
+// Oldest first: whoever has waited longest is reviewed next.
+func (q *Queries) ListKYCQueue(ctx context.Context) ([]ListKYCQueueRow, error) {
+	rows, err := q.db.Query(ctx, listKYCQueue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKYCQueueRow{}
+	for rows.Next() {
+		var i ListKYCQueueRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.TargetTier,
+			&i.Data,
+			&i.DocumentKeys,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewedAt,
+			&i.CreatedAt,
+			&i.DisplayName,
+			&i.PhoneE164,
+			&i.CurrentTier,
+			&i.PerTxnMinor,
+			&i.DailyMinor,
+			&i.MonthlyMinor,
+			&i.MaxBalanceMinor,
+			&i.CanWithdraw,
+			&i.ReviewerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaff = `-- name: ListStaff :many
 SELECT id, email, display_name, password_hash, role, status, totp_secret, totp_nonce, totp_enrolled_at, totp_pending_secret, totp_pending_nonce, totp_last_step, failed_attempts, locked_until, created_at, updated_at FROM staff_users
 ORDER BY created_at, id
@@ -335,6 +857,66 @@ func (q *Queries) ListStaff(ctx context.Context) ([]StaffUser, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockCustomerTier = `-- name: LockCustomerTier :one
+SELECT kyc_tier FROM users
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockCustomerTier(ctx context.Context, id uuid.UUID) (int16, error) {
+	row := q.db.QueryRow(ctx, lockCustomerTier, id)
+	var kyc_tier int16
+	err := row.Scan(&kyc_tier)
+	return kyc_tier, err
+}
+
+const lockKYCSubmission = `-- name: LockKYCSubmission :one
+SELECT id, user_id, target_tier, data, document_keys, status, reviewed_by, reviewed_at, reason, created_at FROM kyc_submissions
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockKYCSubmission(ctx context.Context, id uuid.UUID) (KycSubmission, error) {
+	row := q.db.QueryRow(ctx, lockKYCSubmission, id)
+	var i KycSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TargetTier,
+		&i.Data,
+		&i.DocumentKeys,
+		&i.Status,
+		&i.ReviewedBy,
+		&i.ReviewedAt,
+		&i.Reason,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockWallet = `-- name: LockWallet :one
+SELECT id, user_id, account_id, currency, status, freeze_mode, frozen_reason, created_at, updated_at FROM wallets
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockWallet(ctx context.Context, id uuid.UUID) (Wallet, error) {
+	row := q.db.QueryRow(ctx, lockWallet, id)
+	var i Wallet
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AccountID,
+		&i.Currency,
+		&i.Status,
+		&i.FreezeMode,
+		&i.FrozenReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const recordStaffFailure = `-- name: RecordStaffFailure :one
@@ -410,6 +992,101 @@ func (q *Queries) RevokeStaffSession(ctx context.Context, arg RevokeStaffSession
 	return result.RowsAffected(), nil
 }
 
+const searchCustomers = `-- name: SearchCustomers :many
+SELECT
+    u.id,
+    u.phone_e164,
+    u.handle,
+    u.display_name,
+    u.kyc_tier,
+    u.status,
+    u.created_at,
+    EXISTS (
+        SELECT 1 FROM wallets w
+        WHERE w.user_id = u.id AND w.status = 'frozen'
+    )::boolean AS frozen
+FROM users u
+WHERE $1::text = ''
+   OR u.display_name ILIKE '%' || $1::text || '%'
+   OR u.handle::text ILIKE $1::text || '%'
+   OR ($2::text <> '' AND u.phone_e164::text LIKE '%' || $2::text || '%')
+   OR u.id = $3::uuid
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT $4
+`
+
+type SearchCustomersParams struct {
+	Term     string     `json:"term"`
+	Digits   string     `json:"digits"`
+	ID       *uuid.UUID `json:"id"`
+	RowLimit int32      `json:"row_limit"`
+}
+
+type SearchCustomersRow struct {
+	ID          uuid.UUID `json:"id"`
+	PhoneE164   string    `json:"phone_e164"`
+	Handle      *string   `json:"handle"`
+	DisplayName string    `json:"display_name"`
+	KycTier     int16     `json:"kyc_tier"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	Frozen      bool      `json:"frozen"`
+}
+
+// An empty term lists the newest sign-ups. Wildcards in the term arrive
+// escaped, so a customer named "100%" matches only that.
+func (q *Queries) SearchCustomers(ctx context.Context, arg SearchCustomersParams) ([]SearchCustomersRow, error) {
+	rows, err := q.db.Query(ctx, searchCustomers,
+		arg.Term,
+		arg.Digits,
+		arg.ID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchCustomersRow{}
+	for rows.Next() {
+		var i SearchCustomersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PhoneE164,
+			&i.Handle,
+			&i.DisplayName,
+			&i.KycTier,
+			&i.Status,
+			&i.CreatedAt,
+			&i.Frozen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setCustomerTier = `-- name: SetCustomerTier :exec
+UPDATE users
+SET kyc_tier = $2,
+    updated_at = $3
+WHERE id = $1
+`
+
+type SetCustomerTierParams struct {
+	ID        uuid.UUID `json:"id"`
+	KycTier   int16     `json:"kyc_tier"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (q *Queries) SetCustomerTier(ctx context.Context, arg SetCustomerTierParams) error {
+	_, err := q.db.Exec(ctx, setCustomerTier, arg.ID, arg.KycTier, arg.UpdatedAt)
+	return err
+}
+
 const setPendingTOTP = `-- name: SetPendingTOTP :exec
 UPDATE staff_users
 SET totp_pending_secret = $2,
@@ -434,4 +1111,45 @@ func (q *Queries) SetPendingTOTP(ctx context.Context, arg SetPendingTOTPParams) 
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const setWalletFreeze = `-- name: SetWalletFreeze :one
+UPDATE wallets
+SET status = $2,
+    freeze_mode = $3,
+    frozen_reason = $4,
+    updated_at = $5
+WHERE id = $1
+RETURNING id, user_id, account_id, currency, status, freeze_mode, frozen_reason, created_at, updated_at
+`
+
+type SetWalletFreezeParams struct {
+	ID           uuid.UUID `json:"id"`
+	Status       string    `json:"status"`
+	FreezeMode   string    `json:"freeze_mode"`
+	FrozenReason *string   `json:"frozen_reason"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (q *Queries) SetWalletFreeze(ctx context.Context, arg SetWalletFreezeParams) (Wallet, error) {
+	row := q.db.QueryRow(ctx, setWalletFreeze,
+		arg.ID,
+		arg.Status,
+		arg.FreezeMode,
+		arg.FrozenReason,
+		arg.UpdatedAt,
+	)
+	var i Wallet
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AccountID,
+		&i.Currency,
+		&i.Status,
+		&i.FreezeMode,
+		&i.FrozenReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

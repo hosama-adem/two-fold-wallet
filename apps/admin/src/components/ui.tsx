@@ -3,7 +3,7 @@ import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "ghost";
+  variant?: "primary" | "ghost" | "danger" | "outline";
   busy?: boolean;
 };
 
@@ -21,6 +21,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         "disabled:cursor-not-allowed disabled:opacity-60",
         variant === "primary" && "bg-highland text-white hover:bg-highland-deep",
         variant === "ghost" && "text-ink hover:bg-ink/5",
+        variant === "danger" && "bg-danger text-white hover:bg-danger/90",
+        variant === "outline" && "border border-line bg-surface text-ink hover:border-ink/30 hover:bg-ink/[0.03]",
         className,
       )}
       {...props}
@@ -70,6 +72,92 @@ export function Field({
         </p>
       ) : null}
     </div>
+  );
+}
+
+export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
+  function Textarea({ className, ...props }, ref) {
+    return (
+      <textarea
+        ref={ref}
+        className={cn(
+          "min-h-[5.5rem] w-full resize-y rounded-md border border-line bg-surface px-3 py-2.5 text-body text-ink placeholder:text-ink-muted",
+          "aria-[invalid=true]:border-danger",
+          className,
+        )}
+        {...props}
+      />
+    );
+  },
+);
+
+type Tone = "neutral" | "good" | "warn" | "bad" | "brand" | "copper";
+
+const TONE: Record<Tone, string> = {
+  neutral: "bg-ink/[0.06] text-ink",
+  good: "bg-success/10 text-success",
+  warn: "bg-warning/10 text-warning",
+  bad: "bg-danger/10 text-danger",
+  brand: "bg-highland/10 text-highland",
+  copper: "bg-copper/10 text-copper-ink",
+};
+
+export function Badge({
+  tone = "neutral",
+  icon,
+  children,
+  className,
+}: {
+  tone?: Tone;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-semibold",
+        TONE[tone],
+        className,
+      )}
+    >
+      {icon}
+      {children}
+    </span>
+  );
+}
+
+export function Panel({
+  title,
+  action,
+  children,
+  className,
+}: {
+  title?: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cn("rounded-lg border border-line bg-surface", className)}>
+      {title ? (
+        <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3.5">
+          <h2 className="text-headline text-ink">{title}</h2>
+          {action}
+        </header>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+export function PageHeader({ eyebrow, title, children }: { eyebrow: string; title: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <header className="space-y-2">
+      <p className="font-mono text-caption uppercase tracking-[0.2em] text-ink-muted">{eyebrow}</p>
+      <h1 className="font-display text-display text-ink">{title}</h1>
+      {children ? <div className="max-w-2xl text-body text-ink-muted">{children}</div> : null}
+    </header>
   );
 }
 

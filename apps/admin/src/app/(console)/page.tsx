@@ -1,14 +1,21 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, BadgeCheck, Check, Search } from "lucide-react";
+import Link from "next/link";
 
 import { useStaff } from "@/components/shell/use-staff";
+import { listKyc } from "@/lib/api";
 import { PERMISSION_LABEL, ROLE_LABEL, ROLE_SUMMARY } from "@/lib/roles";
 
 export default function OverviewPage() {
   const { data: staff } = useStaff();
+  const canReview = staff?.permissions.includes("kyc.review") ?? false;
+  const canSearch = staff?.permissions.includes("users.read") ?? false;
+  const waiting = useQuery({ queryKey: ["kyc", "waiting"], queryFn: () => listKyc("waiting"), enabled: canReview });
   if (!staff) return null;
   const firstName = staff.display_name.split(/\s+/)[0] ?? staff.display_name;
+  const count = waiting.data?.length;
 
   return (
     <div className="space-y-10">
@@ -20,6 +27,43 @@ export default function OverviewPage() {
           shows only what this role can do.
         </p>
       </header>
+
+      {canSearch || canReview ? (
+        <section aria-label="Start here" className="grid gap-4 sm:grid-cols-2">
+          {canReview ? (
+            <Link
+              href="/kyc"
+              className="group flex items-center gap-4 rounded-lg border border-copper/40 bg-copper/5 p-5 transition-colors hover:border-copper"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-copper/15 font-display text-title text-copper-ink">
+                {count ?? "–"}
+              </span>
+              <span className="flex-1">
+                <span className="block text-headline text-ink">
+                  {count === 1 ? "1 person is" : `${count ?? "Some people"} are`} waiting for KYC
+                </span>
+                <span className="text-caption text-ink-muted">Oldest first. Each decision needs a reason.</span>
+              </span>
+              <BadgeCheck aria-hidden className="h-5 w-5 text-copper-ink" />
+            </Link>
+          ) : null}
+          {canSearch ? (
+            <Link
+              href="/customers"
+              className="group flex items-center gap-4 rounded-lg border border-line bg-surface p-5 transition-colors hover:border-highland/50"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-highland/10 text-highland">
+                <Search aria-hidden className="h-5 w-5" />
+              </span>
+              <span className="flex-1">
+                <span className="block text-headline text-ink">Find a customer</span>
+                <span className="text-caption text-ink-muted">Name, @handle, phone, or ID.</span>
+              </span>
+              <ArrowRight aria-hidden className="h-5 w-5 text-ink-muted transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="grid gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="rounded-lg border border-line bg-surface p-6">

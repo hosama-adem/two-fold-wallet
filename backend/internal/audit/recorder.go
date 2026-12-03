@@ -30,6 +30,9 @@ const (
 
 // Entry is one append-only audit event.
 type Entry struct {
+	// ID is optional. A caller that sets it can hand the row id back to
+	// whoever asked for the action; otherwise a fresh UUIDv7 is used.
+	ID          uuid.UUID
 	ActorUserID *uuid.UUID
 	// ActorStaffID names a console actor. It implies ActorKind staff and is
 	// never combined with ActorUserID.
@@ -68,9 +71,12 @@ func (r *Recorder) RecordTx(ctx context.Context, tx pgx.Tx, e Entry) error {
 }
 
 func (r *Recorder) record(ctx context.Context, q *auditdb.Queries, e Entry) error {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return fmt.Errorf("audit id: %w", err)
+	id := e.ID
+	if id == uuid.Nil {
+		var err error
+		if id, err = uuid.NewV7(); err != nil {
+			return fmt.Errorf("audit id: %w", err)
+		}
 	}
 	kind := e.ActorKind
 	if e.ActorStaffID != nil {

@@ -47,6 +47,26 @@
   }
 }
 
+dialog.console-dialog::backdrop {
+  background: rgb(7 20 15 / 0.55);
+  backdrop-filter: blur(2px);
+}
+
+dialog.console-dialog[open] {
+  animation: console-rise 160ms ease-out;
+}
+
+@keyframes console-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

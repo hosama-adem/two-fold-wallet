@@ -997,3 +997,30 @@ ALTER TABLE audit_logs
 CREATE INDEX audit_logs_actor_staff_id_idx
     ON audit_logs (actor_staff_id)
     WHERE actor_staff_id IS NOT NULL;
+
+-- Console review: staff-signed KYC decisions and customer search (migration 00025).
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+ALTER TABLE kyc_submissions
+    ADD CONSTRAINT kyc_submissions_reviewed_by_staff_fk
+        FOREIGN KEY (reviewed_by) REFERENCES staff_users (id);
+
+ALTER TABLE kyc_submissions
+    ADD CONSTRAINT kyc_submissions_decision_by_staff CHECK (
+        status = 'submitted'
+        OR (
+            reviewed_by IS NOT NULL
+            AND reason IS NOT NULL
+            AND length(btrim(reason)) BETWEEN 3 AND 200
+        )
+    );
+
+CREATE INDEX kyc_submissions_decided_idx
+    ON kyc_submissions (reviewed_at DESC, id DESC)
+    WHERE status <> 'submitted';
+
+CREATE INDEX users_display_name_trgm_idx
+    ON users USING gin (display_name gin_trgm_ops);
+
+CREATE INDEX users_phone_trgm_idx
+    ON users USING gin ((phone_e164::text) gin_trgm_ops);

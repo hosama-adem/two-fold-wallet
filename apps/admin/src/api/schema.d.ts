@@ -106,6 +106,158 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find customers by name, @handle, phone, or id (users.read)
+         * @description One search box. Any part of a phone number works, typed locally
+         *     (`0911…`) or internationally (`+251911…`). An empty `q` lists the
+         *     newest sign-ups. At most 25 results.
+         */
+        get: operations["searchCustomers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A customer's profile, wallets, KYC history, and recent activity (users.read) */
+        get: operations["getCustomer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/users/{id}/staff-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What staff have done to this customer, newest first (audit.read) */
+        get: operations["listCustomerStaffActions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/kyc/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The KYC queue (kyc.review)
+         * @description `waiting` is oldest first, so whoever waited longest is next. `decided` is the 50 latest decisions.
+         */
+        get: operations["listKycSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/kyc/submissions/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an application and raise the customer's tier (kyc.review)
+         * @description The tier rises to the application's target tier. It never goes down.
+         */
+        post: operations["approveKycSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/kyc/submissions/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject an application; the tier stays as it is (kyc.review) */
+        post: operations["rejectKycSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/wallets/{id}/freeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freeze a wallet, send-only or full (users.freeze)
+         * @description `debit` is send-only: the wallet cannot send or cash out, but money
+         *     sent to it still arrives. `full` stops every movement. Freezing a
+         *     frozen wallet with the other mode switches it.
+         */
+        post: operations["freezeWallet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/wallets/{id}/unfreeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a frozen wallet move money again (users.freeze) */
+        post: operations["unfreezeWallet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -200,6 +352,208 @@ export interface components {
         StaffList: {
             items: components["schemas"]["StaffListItem"][];
         };
+        KycTier: number;
+        /** @enum {string} */
+        CustomerStatus: "pending_verification" | "active" | "suspended" | "closed";
+        CustomerSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @example +251911223344 */
+            phone: string;
+            handle: string | null;
+            display_name: string;
+            kyc_tier: components["schemas"]["KycTier"];
+            status: components["schemas"]["CustomerStatus"];
+            /** @description True when any of the customer's wallets is frozen. */
+            frozen: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerList: {
+            items: components["schemas"]["CustomerSummary"][];
+        };
+        CustomerProfile: {
+            /** Format: uuid */
+            id: string;
+            phone: string;
+            handle: string | null;
+            display_name: string;
+            kyc_tier: components["schemas"]["KycTier"];
+            status: components["schemas"]["CustomerStatus"];
+            /** Format: date-time */
+            phone_verified_at: string | null;
+            pin_set: boolean;
+            /** Format: date-time */
+            pin_locked_until: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        WalletStatus: "active" | "frozen" | "closed";
+        /**
+         * @description `debit` is send-only (still receives). `full` stops every movement.
+         * @enum {string}
+         */
+        FreezeMode: "none" | "debit" | "full";
+        CustomerWallet: {
+            /** Format: uuid */
+            id: string;
+            /** @example ETB */
+            currency: string;
+            status: components["schemas"]["WalletStatus"];
+            freeze_mode: components["schemas"]["FreezeMode"];
+            frozen_reason: string | null;
+            /** Format: int64 */
+            ledger_balance_minor: number;
+            /** Format: int64 */
+            held_minor: number;
+            /** Format: int64 */
+            available_minor: number;
+        };
+        /** @enum {string} */
+        KycStatus: "submitted" | "approved" | "rejected";
+        /** @description One application, without the identity data in it. */
+        CustomerKyc: {
+            /** Format: uuid */
+            id: string;
+            target_tier: components["schemas"]["KycTier"];
+            status: components["schemas"]["KycStatus"];
+            reason: string | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
+            reviewer_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerActivity: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            /** @enum {string} */
+            kind: "p2p" | "top_up" | "cash_out" | "merchant_payment" | "money_request" | "adjustment";
+            status: string;
+            /**
+             * @description `out` when the money left one of this customer's wallets.
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int64 */
+            fee_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerDetail: {
+            customer: components["schemas"]["CustomerProfile"];
+            wallets: components["schemas"]["CustomerWallet"][];
+            kyc: components["schemas"]["CustomerKyc"][];
+            activity: components["schemas"]["CustomerActivity"][];
+        };
+        StaffActor: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            role: components["schemas"]["StaffRole"];
+        };
+        StaffAction: {
+            /** Format: uuid */
+            id: string;
+            /** @example wallet.frozen */
+            action: string;
+            target_type: string | null;
+            /** Format: uuid */
+            target_id: string | null;
+            /** @description The audit summary. Decisions carry `reason`, `before`, and `after`. */
+            summary: {
+                [key: string]: unknown;
+            };
+            actor: components["schemas"]["StaffActor"] | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        StaffActionList: {
+            items: components["schemas"]["StaffAction"][];
+        };
+        TierLimits: {
+            /** Format: int64 */
+            per_txn_minor: number;
+            /** Format: int64 */
+            daily_minor: number;
+            /** Format: int64 */
+            monthly_minor: number;
+            /** Format: int64 */
+            max_balance_minor: number;
+            can_withdraw: boolean;
+        };
+        KycApplicant: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            phone: string;
+        };
+        KycItem: {
+            /** Format: uuid */
+            id: string;
+            applicant: components["schemas"]["KycApplicant"];
+            current_tier: components["schemas"]["KycTier"];
+            target_tier: components["schemas"]["KycTier"];
+            target_limits: components["schemas"]["TierLimits"];
+            /** @description What the customer submitted (full name, date of birth, national id, and business fields for tier 2). */
+            data: {
+                [key: string]: unknown;
+            };
+            document_keys: string[];
+            status: components["schemas"]["KycStatus"];
+            reason: string | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
+            reviewer_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        KycList: {
+            items: components["schemas"]["KycItem"][];
+        };
+        ReasonRequest: {
+            /** @example National ID matches the selfie and the registry record. */
+            reason: string;
+        };
+        FreezeRequest: {
+            /** @enum {string} */
+            mode: "debit" | "full";
+            /** @example Fraud report from the bank, case 4411. */
+            reason: string;
+        };
+        KycDecision: {
+            /** Format: uuid */
+            submission_id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @enum {string} */
+            status: "approved" | "rejected";
+            tier_before: components["schemas"]["KycTier"];
+            tier_after: components["schemas"]["KycTier"];
+            reason: string;
+            /** Format: date-time */
+            reviewed_at: string;
+            /** Format: uuid */
+            audit_id: string;
+        };
+        WalletFreeze: {
+            /** Format: uuid */
+            wallet_id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["WalletStatus"];
+            freeze_mode: components["schemas"]["FreezeMode"];
+            frozen_reason: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: uuid */
+            audit_id: string;
+        };
     };
     responses: {
         /** @description RFC 9457 problem details */
@@ -222,7 +576,9 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        ResourceId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -374,6 +730,235 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+        };
+    };
+    searchCustomers: {
+        parameters: {
+            query?: {
+                /** @example abebe */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching customers, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Customer detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listCustomerStaffActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit rows written by staff about the customer, their wallets, and their KYC */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffActionList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listKycSubmissions: {
+        parameters: {
+            query?: {
+                queue?: "waiting" | "decided";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description KYC applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    approveKycSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Approved and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycDecision"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    rejectKycSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Rejected and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycDecision"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    freezeWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreezeRequest"];
+            };
+        };
+        responses: {
+            /** @description Frozen and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletFreeze"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    unfreezeWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Unfrozen and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletFreeze"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
 }
