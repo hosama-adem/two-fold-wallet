@@ -104,3 +104,41 @@ RETURNING *;
 SELECT EXISTS(
     SELECT 1 FROM transactions WHERE reference = $1
 )::bool AS present;
+
+-- name: LockTransaction :one
+-- Serialises release and refund of one held payment.
+SELECT * FROM transactions
+WHERE id = $1
+FOR UPDATE;
+
+-- name: GetPendingRiskHold :one
+SELECT id, amount_minor, currency
+FROM wallet_holds
+WHERE transaction_id = $1
+  AND kind = 'risk'
+  AND status = 'pending';
+
+-- name: MarkRiskHold :execrows
+-- posted consumes the reservation (the journal now holds the money).
+-- released gives it back. The pending predicate makes a second call a no-op.
+UPDATE wallet_holds
+SET status = sqlc.arg(status),
+    released_at = now()
+WHERE id = sqlc.arg(id)
+  AND kind = 'risk'
+  AND status = 'pending';
+
+-- name: CompleteNeedsReview :one
+UPDATE transactions
+SET status = 'completed',
+    completed_at = now()
+WHERE id = $1
+  AND status = 'needs_review'
+RETURNING *;
+
+-- name: FailNeedsReview :one
+UPDATE transactions
+SET status = 'failed'
+WHERE id = $1
+  AND status = 'needs_review'
+RETURNING *;
