@@ -214,6 +214,31 @@ type ProviderPayment struct {
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
+type RiskDecision struct {
+	ID                uuid.UUID       `json:"id"`
+	UserID            uuid.UUID       `json:"user_id"`
+	RecipientUserID   *uuid.UUID      `json:"recipient_user_id"`
+	TransactionID     *uuid.UUID      `json:"transaction_id"`
+	AmountMinor       int64           `json:"amount_minor"`
+	Currency          string          `json:"currency"`
+	Outcome           string          `json:"outcome"`
+	RulesFired        json.RawMessage `json:"rules_fired"`
+	DeviceFingerprint *string         `json:"device_fingerprint"`
+	CreatedAt         time.Time       `json:"created_at"`
+}
+
+type RiskFlag struct {
+	ID         uuid.UUID  `json:"id"`
+	UserID     uuid.UUID  `json:"user_id"`
+	DecisionID uuid.UUID  `json:"decision_id"`
+	Status     string     `json:"status"`
+	Notes      *string    `json:"notes"`
+	ResolvedBy *uuid.UUID `json:"resolved_by"`
+	Resolution *string    `json:"resolution"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+}
+
 type Session struct {
 	ID          uuid.UUID  `json:"id"`
 	UserID      uuid.UUID  `json:"user_id"`
@@ -334,14 +359,15 @@ type WalletBalance struct {
 }
 
 type WalletHold struct {
-	ID          uuid.UUID  `json:"id"`
-	WalletID    uuid.UUID  `json:"wallet_id"`
-	AmountMinor int64      `json:"amount_minor"`
-	Currency    string     `json:"currency"`
-	Kind        string     `json:"kind"`
-	Status      string     `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	ReleasedAt  *time.Time `json:"released_at"`
+	ID            uuid.UUID  `json:"id"`
+	WalletID      uuid.UUID  `json:"wallet_id"`
+	AmountMinor   int64      `json:"amount_minor"`
+	Currency      string     `json:"currency"`
+	Kind          string     `json:"kind"`
+	Status        string     `json:"status"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ReleasedAt    *time.Time `json:"released_at"`
+	TransactionID *uuid.UUID `json:"transaction_id"`
 }
 
 type WebhookEvent struct {
