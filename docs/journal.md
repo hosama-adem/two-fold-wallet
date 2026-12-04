@@ -142,3 +142,13 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Demo: a customer asks for money and pays a signed shop QR; staff sign in with TOTP, review KYC, freeze a wallet, and open a journal whose debits and credits sum to zero on the page. Then one finance officer drafts an adjustment and a second posts it. The first is refused with `self_approval`, and the books only move on the second.
 - Journal: M6 closes the console's money controls. Week 7 starts the risk engine. Held-payment review stays a later queue.
+
+## feat: risk rules engine — allow, flag, hold, block
+
+- Learned: the strongest rule must win, and the decision has to survive a rolled-back payment. `Evaluate` commits `risk_decisions` on its own short transaction so a freeze block still leaves a trail, then transfer returns `risk_blocked` without inserting a journal. A hold is the opposite shape: insert the transaction, place a `wallet_holds` row of kind `risk`, mark `needs_review`, and leave the books alone for Day 44.
+- Surprised: goose splits statements on `;` even inside `--` comments — a remark that said `config; each decision…` blew up migrate until the semicolon left the comment. Fail-closed is also real: if the fact queries error, the outcome is hold, not allow.
+
+## feat: risk rules engine — allow, flag, hold, block
+
+- Learned: the strongest rule must win, and the decision has to survive a rolled-back payment. `Evaluate` commits `risk_decisions` on its own short transaction so a freeze block still leaves a trail, then transfer returns `risk_blocked` without inserting a journal. A hold is the opposite shape: insert the transaction, place a `wallet_holds` row of kind `risk`, mark `needs_review`, and leave the books alone for Day 44.
+- Surprised: goose splits statements on `;` even inside `--` comments — a remark that said `config; each decision…` blew up migrate until the semicolon left the comment. Fail-closed is also real: if the fact queries error, the outcome is hold, not allow.

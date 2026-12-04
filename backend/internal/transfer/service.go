@@ -21,6 +21,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/limit"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
+	"github.com/hosama-adem/twofold/backend/internal/risk"
 	"github.com/hosama-adem/twofold/backend/internal/transfer/transferdb"
 	"github.com/hosama-adem/twofold/backend/internal/wallet"
 )
@@ -29,10 +30,12 @@ const (
 	kindP2P             = "p2p"
 	kindMerchantPayment = "merchant_payment"
 	statusPending       = "pending"
-	statusCompleted   = "completed"
-	actorUser         = "user"
-	maxNoteRunes      = 140
-	maxReferenceTries = 8
+	statusNeedsReview   = "needs_review"
+	statusCompleted     = "completed"
+	actorUser           = "user"
+	actorSystem         = "system"
+	maxNoteRunes        = 140
+	maxReferenceTries   = 8
 )
 
 // Service posts peer-to-peer transfers.
@@ -40,6 +43,7 @@ type Service struct {
 	pool   *pgxpool.Pool
 	fees   *fee.Service
 	outbox *outbox.Writer
+	risk   *risk.Service
 }
 
 // NewService builds a transfer service on a pgx pool.
@@ -49,6 +53,13 @@ func NewService(pool *pgxpool.Pool) *Service {
 		fees:   fee.NewService(pool),
 		outbox: outbox.NewWriter(),
 	}
+}
+
+// WithRisk attaches the risk engine. Without it, payments skip scoring
+// (tests that do not care about risk keep working).
+func (s *Service) WithRisk(r *risk.Service) *Service {
+	s.risk = r
+	return s
 }
 
 // Request is a validated send intent.
@@ -63,6 +74,9 @@ type Request struct {
 	Note             string
 	ExpectedFeeMinor int64
 	IdempotencyKey   string
+	// DeviceFingerprint is usually the User-Agent. Risk uses it for the
+	// new-device rule.
+	DeviceFingerprint string
 }
 
 // Result is the completed transfer the API returns.
@@ -133,12 +147,13 @@ type resolvedRecipient struct {
 // MerchantPayment is a customer paying a shop (FR-MER-3). The payer is debited
 // exactly AmountMinor; the merchant fee comes out of the shop's side.
 type MerchantPayment struct {
-	PayerUserID    uuid.UUID
-	MerchantUserID uuid.UUID
-	AmountMinor    int64
-	Currency       string
-	Note           string
-	IdempotencyKey string
+	PayerUserID       uuid.UUID
+	MerchantUserID    uuid.UUID
+	AmountMinor       int64
+	Currency          string
+	Note              string
+	IdempotencyKey    string
+	DeviceFingerprint string
 }
 
 // feeSide says whose wallet the fee leaves.
@@ -153,15 +168,16 @@ const (
 // locking, limits, reference, events, and outbox; they differ in kind and in
 // who carries the fee.
 type movement struct {
-	kind           string
-	senderUserID   uuid.UUID
-	recipient      resolvedRecipient
-	amountMinor    int64
-	feeMinor       int64
-	feeFrom        feeSide
-	currency       string
-	note           string
-	idempotencyKey string
+	kind              string
+	senderUserID      uuid.UUID
+	recipient         resolvedRecipient
+	amountMinor       int64
+	feeMinor          int64
+	feeFrom           feeSide
+	currency          string
+	note              string
+	idempotencyKey    string
+	deviceFingerprint string
 }
 
 // Preview returns amount, fee, total debit, and recipient display — and moves
@@ -295,15 +311,16 @@ func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, 
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	out, err := s.moveOnTx(ctx, tx, movement{
-		kind:           kindMerchantPayment,
-		senderUserID:   in.PayerUserID,
-		recipient:      recipient,
-		amountMinor:    in.AmountMinor,
-		feeMinor:       feeMinor,
-		feeFrom:        feeFromRecipient,
-		currency:       in.Currency,
-		note:           in.Note,
-		idempotencyKey: in.IdempotencyKey,
+		kind:              kindMerchantPayment,
+		senderUserID:      in.PayerUserID,
+		recipient:         recipient,
+		amountMinor:       in.AmountMinor,
+		feeMinor:          feeMinor,
+		feeFrom:           feeFromRecipient,
+		currency:          in.Currency,
+		note:              in.Note,
+		idempotencyKey:    in.IdempotencyKey,
+		deviceFingerprint: in.DeviceFingerprint,
 	})
 	if err != nil {
 		return Result{}, err
@@ -316,15 +333,16 @@ func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, 
 
 func p2pMovement(in Request, recipient resolvedRecipient, feeMinor int64) movement {
 	return movement{
-		kind:           kindP2P,
-		senderUserID:   in.SenderUserID,
-		recipient:      recipient,
-		amountMinor:    in.AmountMinor,
-		feeMinor:       feeMinor,
-		feeFrom:        feeFromSender,
-		currency:       in.Currency,
-		note:           in.Note,
-		idempotencyKey: in.IdempotencyKey,
+		kind:              kindP2P,
+		senderUserID:      in.SenderUserID,
+		recipient:         recipient,
+		amountMinor:       in.AmountMinor,
+		feeMinor:          feeMinor,
+		feeFrom:           feeFromSender,
+		currency:          in.Currency,
+		note:              in.Note,
+		idempotencyKey:    in.IdempotencyKey,
+		deviceFingerprint: in.DeviceFingerprint,
 	}
 }
 
@@ -395,7 +413,9 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 	if err := checkSender(from); err != nil {
 		return Result{}, err
 	}
-	if err := checkRecipient(to); err != nil {
+	// When risk is wired it owns the frozen-counterpart block so a decision
+	// row survives. Without risk, keep the hard recipient freeze check.
+	if err := checkRecipient(to, s.risk != nil); err != nil {
 		return Result{}, err
 	}
 
@@ -412,6 +432,25 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 	}
 	if err := limit.CheckReceive(ctx, tx, to.UserID, to.LedgerBalanceMinor, creditNet); err != nil {
 		return Result{}, err
+	}
+
+	var decision risk.Decision
+	if s.risk != nil {
+		var err error
+		decision, err = s.risk.Evaluate(ctx, tx, risk.Input{
+			UserID:                mv.senderUserID,
+			RecipientUserID:       recipient.UserID,
+			AmountMinor:           mv.amountMinor,
+			Currency:              mv.currency,
+			DeviceFingerprint:     mv.deviceFingerprint,
+			RecipientWalletFrozen: to.Status == "frozen" || to.FreezeMode == "full",
+		})
+		if err != nil {
+			return Result{}, err
+		}
+		if decision.Outcome == risk.Block {
+			return Result{}, risk.ErrBlocked()
+		}
 	}
 
 	txID, err := uuid.NewV7()
@@ -452,6 +491,24 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 		IdempotencyKey:  idem,
 	}); err != nil {
 		return Result{}, mapInsertError(err)
+	}
+
+	if s.risk != nil && decision.ID != uuid.Nil {
+		if err := s.risk.AttachTransaction(ctx, tx, decision.ID, txID); err != nil {
+			return Result{}, err
+		}
+	}
+
+	// Hold: reserve funds, leave the books alone, wait for Day 44 review.
+	if s.risk != nil && decision.Outcome == risk.Hold {
+		if err := s.risk.PlaceHold(ctx, tx, fromID, txID, debitTotal, mv.currency); err != nil {
+			return Result{}, err
+		}
+		held, err := markNeedsReview(ctx, q, txID)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Transaction: transactionFrom(held)}, nil
 	}
 
 	feeAccountID, err := feeRevenueAccountID(ctx, tx)
@@ -516,6 +573,26 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 	}
 
 	return Result{Transaction: transactionFrom(completed)}, nil
+}
+
+func markNeedsReview(ctx context.Context, q *transferdb.Queries, txID uuid.UUID) (transferdb.Transaction, error) {
+	eventID, err := uuid.NewV7()
+	if err != nil {
+		return transferdb.Transaction{}, fmt.Errorf("transfer: review event id: %w", err)
+	}
+	reason := "held for risk review"
+	if _, err := q.InsertTransactionEvent(ctx, transferdb.InsertTransactionEventParams{
+		ID: eventID, TransactionID: txID,
+		FromStatus: statusPending, ToStatus: statusNeedsReview,
+		Reason: &reason, Actor: actorSystem,
+	}); err != nil {
+		return transferdb.Transaction{}, fmt.Errorf("transfer: review event: %w", err)
+	}
+	row, err := q.MarkTransactionNeedsReview(ctx, txID)
+	if err != nil {
+		return transferdb.Transaction{}, fmt.Errorf("transfer: needs_review: %w", err)
+	}
+	return row, nil
 }
 
 func validatePreview(in PreviewRequest) error {
@@ -679,11 +756,11 @@ func checkSender(w lockedWallet) error {
 	return nil
 }
 
-func checkRecipient(w lockedWallet) error {
+func checkRecipient(w lockedWallet, riskOwnsFreeze bool) error {
 	if w.Status == "closed" {
 		return errRecipientNotFound()
 	}
-	if w.FreezeMode == "full" {
+	if !riskOwnsFreeze && w.FreezeMode == "full" {
 		return errWalletFrozen("The recipient wallet is frozen and cannot receive money.")
 	}
 	return nil

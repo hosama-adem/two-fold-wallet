@@ -28,6 +28,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpserver"
 	"github.com/hosama-adem/twofold/backend/internal/platform/ratelimit"
 	"github.com/hosama-adem/twofold/backend/internal/provider"
+	"github.com/hosama-adem/twofold/backend/internal/risk"
 	"github.com/hosama-adem/twofold/backend/internal/session"
 	"github.com/hosama-adem/twofold/backend/internal/transfer"
 	"github.com/hosama-adem/twofold/backend/internal/user"
@@ -95,7 +96,8 @@ func run() int {
 	authHandler := auth.NewHandler(authSvc, limiter)
 	walletHandler := wallet.NewHandler(wallets, authHandler.RequireAccess(), auth.UserIDFromContext)
 	idemStore := idempotency.NewStore(pool)
-	transfers := transfer.NewService(pool)
+	riskEngine := risk.NewService(pool, risk.DefaultConfig()).WithLog(log)
+	transfers := transfer.NewService(pool).WithRisk(riskEngine)
 	transferHandler := transfer.NewHandler(
 		transfers,
 		pins,
