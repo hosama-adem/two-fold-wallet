@@ -14,7 +14,9 @@ export type Decision =
   | { kind: "approve"; name: string; currentTier: number; targetTier: number; limits: TierLimits }
   | { kind: "reject"; name: string; currentTier: number; targetTier: number }
   | { kind: "freeze"; name: string; walletId: string; mode: "debit" | "full"; currentMode: FreezeMode }
-  | { kind: "unfreeze"; name: string; walletId: string; currentMode: FreezeMode };
+  | { kind: "unfreeze"; name: string; walletId: string; currentMode: FreezeMode }
+  | { kind: "post-adjustment"; amount: string }
+  | { kind: "reject-adjustment"; amount: string };
 
 export type Consequences = {
   title: string;
@@ -99,6 +101,27 @@ export function consequences(d: Decision): Consequences {
         ],
         confirmLabel: "Unfreeze wallet",
         tone: "go",
+      };
+    case "post-adjustment":
+      return {
+        title: `Post this adjustment of ${d.amount}`,
+        effects: [
+          "A journal is written. The debits equal the credits, and that is what moves the books.",
+          "No balance is edited by hand.",
+          "Undoing it later is another adjustment, drafted by someone and approved by someone else.",
+        ],
+        confirmLabel: "Approve and post the journal",
+        tone: "go",
+      };
+    case "reject-adjustment":
+      return {
+        title: `Reject this adjustment of ${d.amount}`,
+        effects: [
+          "No journal is written. No balance changes.",
+          "The draft stays on the record as rejected, with your reason.",
+        ],
+        confirmLabel: "Reject adjustment",
+        tone: "stop",
       };
   }
 }

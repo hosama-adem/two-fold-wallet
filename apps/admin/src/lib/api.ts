@@ -131,3 +131,41 @@ export async function getIntegrity(): Promise<IntegrityOverview> {
 export async function runCheck(kind: IntegrityKind): Promise<CheckRun> {
   return unwrap(await api.POST("/admin/v1/integrity/checks", { body: { kind } }));
 }
+
+export type Adjustment = components["schemas"]["Adjustment"];
+export type AdjustmentResult = components["schemas"]["AdjustmentResult"];
+export type AdjustmentStatus = components["schemas"]["AdjustmentStatus"];
+export type AdjustmentDraft = components["schemas"]["AdjustmentDraft"];
+export type LedgerAccount = components["schemas"]["LedgerAccount"];
+export type AuditPage = components["schemas"]["AuditPage"];
+export type AuditEntry = components["schemas"]["AuditEntry"];
+export type AuditQuery = NonNullable<paths["/admin/v1/audit-logs"]["get"]["parameters"]["query"]>;
+
+export async function listAdjustments(status: AdjustmentStatus): Promise<Adjustment[]> {
+  const data = await unwrap(await api.GET("/admin/v1/adjustments", { params: { query: { status } } }));
+  return data.items;
+}
+
+export async function createAdjustment(body: AdjustmentDraft): Promise<AdjustmentResult> {
+  return unwrap(await api.POST("/admin/v1/adjustments", { body }));
+}
+
+export async function decideAdjustment(id: string, approve: boolean, reason: string): Promise<AdjustmentResult> {
+  const params = { path: { id } };
+  const body = { reason };
+  return unwrap(
+    approve
+      ? await api.POST("/admin/v1/adjustments/{id}/approve", { params, body })
+      : await api.POST("/admin/v1/adjustments/{id}/reject", { params, body }),
+  );
+}
+
+export async function searchAccounts(q: string): Promise<LedgerAccount[]> {
+  const query = q.trim() ? { q: q.trim() } : {};
+  const data = await unwrap(await api.GET("/admin/v1/accounts", { params: { query } }));
+  return data.items;
+}
+
+export async function listAuditLogs(query: AuditQuery): Promise<AuditPage> {
+  return unwrap(await api.GET("/admin/v1/audit-logs", { params: { query } }));
+}

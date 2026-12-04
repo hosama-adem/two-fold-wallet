@@ -32,6 +32,20 @@ describe("navFor", () => {
     ]);
   });
 
+  it("shows finance adjustments once they can draft or approve", () => {
+    expect(
+      navFor(["ledger.read", "reports.read", "adjustments.draft", "adjustments.approve"]).map((i) => i.label),
+    ).toEqual(["Overview", "Transactions", "Integrity", "Adjustments"]);
+  });
+
+  it("opens the audit trail for the roles that can read it", () => {
+    const audit = NAV.find((i) => i.href === "/audit");
+    expect(audit?.status).toBe("ready");
+    expect(navFor(["users.read", "kyc.review", "users.freeze", "audit.read"]).some((i) => i.href === "/audit")).toBe(
+      true,
+    );
+  });
+
   it("shows staff management to admins only", () => {
     expect(navFor(["users.read", "staff.manage", "audit.read"]).some((i) => i.href === "/staff")).toBe(true);
     expect(navFor(["users.read", "kyc.review", "users.freeze", "audit.read"]).some((i) => i.href === "/staff")).toBe(
@@ -151,6 +165,15 @@ describe("consequences", () => {
     expect(full.effects[1]).toMatch(/refused until the wallet is unfrozen/);
     const easing = consequences({ kind: "freeze", name: "Almaz", walletId, mode: "debit", currentMode: "full" });
     expect(easing.effects[1]).toBe("Money sent to them starts arriving again.");
+  });
+  it("says an approval posts a journal and a rejection posts nothing", () => {
+    const post = consequences({ kind: "post-adjustment", amount: "ETB 250.00" });
+    expect(post.effects[0]).toMatch(/journal is written/);
+    expect(post.effects.join(" ")).toMatch(/No balance is edited/);
+    expect(post.confirmLabel).toBe("Approve and post the journal");
+    const reject = consequences({ kind: "reject-adjustment", amount: "ETB 250.00" });
+    expect(reject.effects[0]).toMatch(/No journal is written/);
+    expect(reject.tone).toBe("stop");
   });
 });
 

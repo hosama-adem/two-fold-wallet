@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BadgeCheck, BookOpen, Check, Scale, Search } from "lucide-react";
+import { ArrowRight, BadgeCheck, BookOpen, Check, Scale, Search, Stamp } from "lucide-react";
 import Link from "next/link";
 
 import { useStaff } from "@/components/shell/use-staff";
-import { listKyc } from "@/lib/api";
+import { listAdjustments, listKyc } from "@/lib/api";
 import { PERMISSION_LABEL, ROLE_LABEL, ROLE_SUMMARY } from "@/lib/roles";
 
 export default function OverviewPage() {
@@ -14,10 +14,18 @@ export default function OverviewPage() {
   const canSearch = staff?.permissions.includes("users.read") ?? false;
   const canLedger = staff?.permissions.includes("ledger.read") ?? false;
   const canReports = staff?.permissions.includes("reports.read") ?? false;
+  const canAdjust =
+    (staff?.permissions.includes("adjustments.draft") || staff?.permissions.includes("adjustments.approve")) ?? false;
   const waiting = useQuery({ queryKey: ["kyc", "waiting"], queryFn: () => listKyc("waiting"), enabled: canReview });
+  const drafts = useQuery({
+    queryKey: ["adjustments", "pending"],
+    queryFn: () => listAdjustments("pending"),
+    enabled: canAdjust,
+  });
   if (!staff) return null;
   const firstName = staff.display_name.split(/\s+/)[0] ?? staff.display_name;
   const count = waiting.data?.length;
+  const draftCount = drafts.data?.length;
 
   return (
     <div className="space-y-10">
@@ -46,6 +54,20 @@ export default function OverviewPage() {
               icon={<Scale aria-hidden className="h-5 w-5" />}
               title="Do the books balance?"
               body="Latest drift and settlement reports. Run a check now."
+            />
+          ) : null}
+          {canAdjust ? (
+            <ShortcutCard
+              href="/adjustments"
+              icon={<Stamp aria-hidden className="h-5 w-5" />}
+              title={
+                draftCount === 1
+                  ? "1 adjustment is waiting"
+                  : draftCount
+                    ? `${draftCount} adjustments are waiting`
+                    : "Adjustments"
+              }
+              body="A draft does not move money. Someone other than its author posts the journal."
             />
           ) : null}
         </section>
