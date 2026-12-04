@@ -135,13 +135,14 @@ func (h *Handler) Create(c *gin.Context) {
 
 	idemKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
 	out, err := h.svc.Transfer(c.Request.Context(), Request{
-		SenderUserID:     userID,
-		RecipientQuery:   body.Recipient,
-		AmountMinor:      body.AmountMinor,
-		Currency:         body.Currency,
-		Note:             body.Note,
-		ExpectedFeeMinor: body.ExpectedFeeMinor,
-		IdempotencyKey:   strings.ToLower(idemKey),
+		SenderUserID:      userID,
+		RecipientQuery:    body.Recipient,
+		AmountMinor:       body.AmountMinor,
+		Currency:          body.Currency,
+		Note:              body.Note,
+		ExpectedFeeMinor:  body.ExpectedFeeMinor,
+		IdempotencyKey:    strings.ToLower(idemKey),
+		DeviceFingerprint: c.Request.UserAgent(),
 	})
 	if err != nil {
 		httpx.WriteError(c, err)

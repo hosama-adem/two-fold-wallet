@@ -85,6 +85,13 @@ WHERE id = $1
   AND status = 'pending'
 RETURNING *;
 
+-- name: MarkTransactionNeedsReview :one
+UPDATE transactions
+SET status = 'needs_review'
+WHERE id = $1
+  AND status = 'pending'
+RETURNING *;
+
 -- name: InsertTransactionEvent :one
 INSERT INTO transaction_events (
     id, transaction_id, from_status, to_status, reason, actor

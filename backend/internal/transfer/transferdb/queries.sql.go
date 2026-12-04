@@ -325,6 +325,36 @@ func (q *Queries) LookupRecipientByPhone(ctx context.Context, phoneE164 string) 
 	return i, err
 }
 
+const markTransactionNeedsReview = `-- name: MarkTransactionNeedsReview :one
+UPDATE transactions
+SET status = 'needs_review'
+WHERE id = $1
+  AND status = 'pending'
+RETURNING id, reference, kind, status, initiator_user_id, from_wallet_id, to_wallet_id, amount_minor, fee_minor, currency, note, idempotency_key, created_at, completed_at
+`
+
+func (q *Queries) MarkTransactionNeedsReview(ctx context.Context, id uuid.UUID) (Transaction, error) {
+	row := q.db.QueryRow(ctx, markTransactionNeedsReview, id)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Kind,
+		&i.Status,
+		&i.InitiatorUserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.AmountMinor,
+		&i.FeeMinor,
+		&i.Currency,
+		&i.Note,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const referenceExists = `-- name: ReferenceExists :one
 SELECT EXISTS(
     SELECT 1 FROM transactions WHERE reference = $1
