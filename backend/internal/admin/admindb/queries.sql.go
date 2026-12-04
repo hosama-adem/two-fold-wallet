@@ -428,6 +428,111 @@ func (q *Queries) GetLedgerAccounts(ctx context.Context, ids []uuid.UUID) ([]Get
 	return items, nil
 }
 
+const getRiskFlag = `-- name: GetRiskFlag :one
+SELECT
+    f.id,
+    f.user_id,
+    f.status,
+    f.notes,
+    f.resolution,
+    f.created_at,
+    f.resolved_at,
+    d.outcome,
+    d.amount_minor,
+    d.currency,
+    d.rules_fired,
+    d.transaction_id,
+    t.reference,
+    t.status AS transaction_status,
+    t.kind AS transaction_kind,
+    t.fee_minor,
+    t.note AS transaction_note,
+    COALESCE(hold.status, '') AS hold_status,
+    COALESCE(hold.amount_minor, 0) AS hold_amount_minor,
+    u.display_name AS customer_name,
+    u.handle AS customer_handle,
+    u.phone_e164 AS customer_phone,
+    ru.display_name AS recipient_name,
+    ru.handle AS recipient_handle,
+    s.display_name AS resolver_name
+FROM risk_flags f
+JOIN users u ON u.id = f.user_id
+JOIN risk_decisions d ON d.id = f.decision_id
+LEFT JOIN transactions t ON t.id = d.transaction_id
+LEFT JOIN users ru ON ru.id = d.recipient_user_id
+LEFT JOIN staff_users s ON s.id = f.resolved_by
+LEFT JOIN LATERAL (
+    SELECT h.status, h.amount_minor
+    FROM wallet_holds h
+    WHERE h.transaction_id = d.transaction_id
+      AND h.kind = 'risk'
+    ORDER BY h.created_at DESC
+    LIMIT 1
+) hold ON true
+WHERE f.id = $1
+`
+
+type GetRiskFlagRow struct {
+	ID                uuid.UUID       `json:"id"`
+	UserID            uuid.UUID       `json:"user_id"`
+	Status            string          `json:"status"`
+	Notes             *string         `json:"notes"`
+	Resolution        *string         `json:"resolution"`
+	CreatedAt         time.Time       `json:"created_at"`
+	ResolvedAt        *time.Time      `json:"resolved_at"`
+	Outcome           string          `json:"outcome"`
+	AmountMinor       int64           `json:"amount_minor"`
+	Currency          string          `json:"currency"`
+	RulesFired        json.RawMessage `json:"rules_fired"`
+	TransactionID     *uuid.UUID      `json:"transaction_id"`
+	Reference         *string         `json:"reference"`
+	TransactionStatus *string         `json:"transaction_status"`
+	TransactionKind   *string         `json:"transaction_kind"`
+	FeeMinor          *int64          `json:"fee_minor"`
+	TransactionNote   *string         `json:"transaction_note"`
+	HoldStatus        string          `json:"hold_status"`
+	HoldAmountMinor   int64           `json:"hold_amount_minor"`
+	CustomerName      string          `json:"customer_name"`
+	CustomerHandle    *string         `json:"customer_handle"`
+	CustomerPhone     string          `json:"customer_phone"`
+	RecipientName     *string         `json:"recipient_name"`
+	RecipientHandle   *string         `json:"recipient_handle"`
+	ResolverName      *string         `json:"resolver_name"`
+}
+
+func (q *Queries) GetRiskFlag(ctx context.Context, id uuid.UUID) (GetRiskFlagRow, error) {
+	row := q.db.QueryRow(ctx, getRiskFlag, id)
+	var i GetRiskFlagRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Status,
+		&i.Notes,
+		&i.Resolution,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.Outcome,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.RulesFired,
+		&i.TransactionID,
+		&i.Reference,
+		&i.TransactionStatus,
+		&i.TransactionKind,
+		&i.FeeMinor,
+		&i.TransactionNote,
+		&i.HoldStatus,
+		&i.HoldAmountMinor,
+		&i.CustomerName,
+		&i.CustomerHandle,
+		&i.CustomerPhone,
+		&i.RecipientName,
+		&i.RecipientHandle,
+		&i.ResolverName,
+	)
+	return i, err
+}
+
 const getStaffByEmail = `-- name: GetStaffByEmail :one
 SELECT id, email, display_name, password_hash, role, status, totp_secret, totp_nonce, totp_enrolled_at, totp_pending_secret, totp_pending_nonce, totp_last_step, failed_attempts, locked_until, created_at, updated_at FROM staff_users
 WHERE email = $1
@@ -1588,6 +1693,186 @@ func (q *Queries) ListKYCQueue(ctx context.Context) ([]ListKYCQueueRow, error) {
 	return items, nil
 }
 
+const listRiskFlags = `-- name: ListRiskFlags :many
+SELECT
+    f.id,
+    f.status,
+    f.created_at,
+    f.resolved_at,
+    d.outcome,
+    d.amount_minor,
+    d.currency,
+    d.rules_fired,
+    d.transaction_id,
+    t.reference,
+    t.status AS transaction_status,
+    t.kind AS transaction_kind,
+    COALESCE(hold.status, '') AS hold_status,
+    u.id AS customer_id,
+    u.display_name AS customer_name,
+    u.handle AS customer_handle,
+    u.phone_e164 AS customer_phone
+FROM risk_flags f
+JOIN users u ON u.id = f.user_id
+JOIN risk_decisions d ON d.id = f.decision_id
+LEFT JOIN transactions t ON t.id = d.transaction_id
+LEFT JOIN LATERAL (
+    SELECT h.status
+    FROM wallet_holds h
+    WHERE h.transaction_id = d.transaction_id
+      AND h.kind = 'risk'
+    ORDER BY h.created_at DESC
+    LIMIT 1
+) hold ON true
+WHERE f.status = $1
+  AND ($2::text = '' OR d.outcome = $2)
+  AND (
+        $3::text = ''
+        OR u.display_name ILIKE '%' || $3 || '%' ESCAPE '\'
+        OR COALESCE(u.handle, '') ILIKE '%' || $3 || '%' ESCAPE '\'
+        OR u.phone_e164 ILIKE '%' || $3 || '%' ESCAPE '\'
+        OR COALESCE(t.reference, '') ILIKE '%' || $3 || '%' ESCAPE '\'
+      )
+ORDER BY
+    CASE WHEN $4::bool THEN f.resolved_at END DESC NULLS LAST,
+    CASE WHEN NOT $4::bool THEN f.created_at END ASC,
+    f.id
+LIMIT 80
+`
+
+type ListRiskFlagsParams struct {
+	Status  string `json:"status"`
+	Outcome string `json:"outcome"`
+	Term    string `json:"term"`
+	Newest  bool   `json:"newest"`
+}
+
+type ListRiskFlagsRow struct {
+	ID                uuid.UUID       `json:"id"`
+	Status            string          `json:"status"`
+	CreatedAt         time.Time       `json:"created_at"`
+	ResolvedAt        *time.Time      `json:"resolved_at"`
+	Outcome           string          `json:"outcome"`
+	AmountMinor       int64           `json:"amount_minor"`
+	Currency          string          `json:"currency"`
+	RulesFired        json.RawMessage `json:"rules_fired"`
+	TransactionID     *uuid.UUID      `json:"transaction_id"`
+	Reference         *string         `json:"reference"`
+	TransactionStatus *string         `json:"transaction_status"`
+	TransactionKind   *string         `json:"transaction_kind"`
+	HoldStatus        string          `json:"hold_status"`
+	CustomerID        uuid.UUID       `json:"customer_id"`
+	CustomerName      string          `json:"customer_name"`
+	CustomerHandle    *string         `json:"customer_handle"`
+	CustomerPhone     string          `json:"customer_phone"`
+}
+
+// Open flags are oldest first (who waited longest). Resolved flags are newest first.
+func (q *Queries) ListRiskFlags(ctx context.Context, arg ListRiskFlagsParams) ([]ListRiskFlagsRow, error) {
+	rows, err := q.db.Query(ctx, listRiskFlags,
+		arg.Status,
+		arg.Outcome,
+		arg.Term,
+		arg.Newest,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRiskFlagsRow{}
+	for rows.Next() {
+		var i ListRiskFlagsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.Outcome,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.RulesFired,
+			&i.TransactionID,
+			&i.Reference,
+			&i.TransactionStatus,
+			&i.TransactionKind,
+			&i.HoldStatus,
+			&i.CustomerID,
+			&i.CustomerName,
+			&i.CustomerHandle,
+			&i.CustomerPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRiskHistory = `-- name: ListRiskHistory :many
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    CASE WHEN fw.user_id = $1 THEN 'out' ELSE 'in' END::text AS direction,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.created_at
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+WHERE fw.user_id = $1
+   OR tw.user_id = $1
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT 8
+`
+
+type ListRiskHistoryRow struct {
+	ID          uuid.UUID `json:"id"`
+	Reference   string    `json:"reference"`
+	Kind        string    `json:"kind"`
+	Status      string    `json:"status"`
+	Direction   string    `json:"direction"`
+	AmountMinor int64     `json:"amount_minor"`
+	FeeMinor    int64     `json:"fee_minor"`
+	Currency    string    `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (q *Queries) ListRiskHistory(ctx context.Context, userID uuid.UUID) ([]ListRiskHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listRiskHistory, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRiskHistoryRow{}
+	for rows.Next() {
+		var i ListRiskHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reference,
+			&i.Kind,
+			&i.Status,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.FeeMinor,
+			&i.Currency,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaff = `-- name: ListStaff :many
 SELECT id, email, display_name, password_hash, role, status, totp_secret, totp_nonce, totp_enrolled_at, totp_pending_secret, totp_pending_nonce, totp_last_step, failed_attempts, locked_until, created_at, updated_at FROM staff_users
 ORDER BY created_at, id
@@ -1738,6 +2023,40 @@ func (q *Queries) LockKYCSubmission(ctx context.Context, id uuid.UUID) (KycSubmi
 		&i.ReviewedAt,
 		&i.Reason,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockRiskFlag = `-- name: LockRiskFlag :one
+SELECT
+    f.id,
+    f.user_id,
+    f.status,
+    d.outcome,
+    d.transaction_id
+FROM risk_flags f
+JOIN risk_decisions d ON d.id = f.decision_id
+WHERE f.id = $1
+FOR UPDATE OF f
+`
+
+type LockRiskFlagRow struct {
+	ID            uuid.UUID  `json:"id"`
+	UserID        uuid.UUID  `json:"user_id"`
+	Status        string     `json:"status"`
+	Outcome       string     `json:"outcome"`
+	TransactionID *uuid.UUID `json:"transaction_id"`
+}
+
+func (q *Queries) LockRiskFlag(ctx context.Context, id uuid.UUID) (LockRiskFlagRow, error) {
+	row := q.db.QueryRow(ctx, lockRiskFlag, id)
+	var i LockRiskFlagRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Status,
+		&i.Outcome,
+		&i.TransactionID,
 	)
 	return i, err
 }
@@ -1914,6 +2233,39 @@ func (q *Queries) RecordStaffFailure(ctx context.Context, arg RecordStaffFailure
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const resolveRiskFlag = `-- name: ResolveRiskFlag :execrows
+UPDATE risk_flags
+SET status = $1,
+    resolution = $1,
+    notes = $2,
+    resolved_by = $3,
+    resolved_at = $4
+WHERE id = $5
+  AND status = 'open'
+`
+
+type ResolveRiskFlagParams struct {
+	Status     string     `json:"status"`
+	Notes      *string    `json:"notes"`
+	ResolvedBy *uuid.UUID `json:"resolved_by"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+	ID         uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) ResolveRiskFlag(ctx context.Context, arg ResolveRiskFlagParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveRiskFlag,
+		arg.Status,
+		arg.Notes,
+		arg.ResolvedBy,
+		arg.ResolvedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeStaffSession = `-- name: RevokeStaffSession :execrows

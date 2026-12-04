@@ -117,13 +117,13 @@ func TestNewTokensRefusesShortKeys(t *testing.T) {
 func TestEachRoleHoldsOnlyItsOwnJob(t *testing.T) {
 	want := map[Role][]Permission{
 		RoleSupport:    {PermUsersRead},
-		RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead},
+		RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead, PermRiskReview},
 		RoleFinance:    {PermLedgerRead, PermReportsRead, PermAdjustmentsDraft, PermAdjustmentsApprove},
 		RoleAdmin:      {PermUsersRead, PermStaffManage, PermAuditRead},
 	}
 	all := []Permission{
 		PermUsersRead, PermKYCReview, PermUsersFreeze, PermLedgerRead, PermReportsRead,
-		PermAdjustmentsDraft, PermAdjustmentsApprove, PermStaffManage, PermAuditRead,
+		PermAdjustmentsDraft, PermAdjustmentsApprove, PermStaffManage, PermAuditRead, PermRiskReview,
 	}
 	for _, role := range Roles() {
 		held := map[Permission]bool{}

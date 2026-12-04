@@ -25,13 +25,14 @@ const (
 	PermAdjustmentsApprove Permission = "adjustments.approve"
 	PermStaffManage        Permission = "staff.manage"
 	PermAuditRead          Permission = "audit.read"
+	PermRiskReview         Permission = "risk.review"
 )
 
 // rolePermissions is the whole access policy. Admin manages staff and reads
 // the audit trail; it does not inherit every other job.
 var rolePermissions = map[Role][]Permission{
 	RoleSupport:    {PermUsersRead},
-	RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead},
+	RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead, PermRiskReview},
 	RoleFinance:    {PermLedgerRead, PermReportsRead, PermAdjustmentsDraft, PermAdjustmentsApprove},
 	RoleAdmin:      {PermUsersRead, PermStaffManage, PermAuditRead},
 }

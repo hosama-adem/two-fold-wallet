@@ -76,6 +76,11 @@ func (h *Handler) Mount(e *gin.Engine) {
 	staff.GET("/accounts", RequirePermission(PermAdjustmentsDraft), h.SearchAccounts)
 
 	staff.GET("/audit-logs", RequirePermission(PermAuditRead), h.ListAuditLogs)
+
+	staff.GET("/risk/flags", RequirePermission(PermRiskReview), h.ListRiskFlags)
+	staff.GET("/risk/flags/:id", RequirePermission(PermRiskReview), h.GetRiskFlag)
+	staff.POST("/risk/flags/:id/release", RequirePermission(PermRiskReview), h.ReleaseRiskFlag)
+	staff.POST("/risk/flags/:id/reject", RequirePermission(PermRiskReview), h.RejectRiskFlag)
 }
 
 // RequireStaff admits a valid console access token for an active, enrolled
