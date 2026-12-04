@@ -45,7 +45,7 @@ export const KIND_LABEL: Record<ActivityKind, string> = {
 export const STATUS_LABEL: Record<ActivityStatus, string> = {
   pending: "Pending",
   processing: "Processing",
-  needs_review: "Needs review",
+  needs_review: "Needs a quick review",
   completed: "Completed",
   failed: "Failed",
   reversed: "Reversed",

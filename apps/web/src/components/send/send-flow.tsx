@@ -210,7 +210,13 @@ export function SendFlow() {
         setBlocker(null);
         router.replace(
           buildSendHref(
-            { step: "done", ref: result.transaction.reference, note: note.trim(), amount: writtenAmount.current },
+            {
+              step: "done",
+              ref: result.transaction.reference,
+              note: note.trim(),
+              amount: writtenAmount.current,
+              review: result.transaction.status === "needs_review",
+            },
             draftRef.current,
           ),
         );
@@ -421,6 +427,7 @@ export function SendFlow() {
           amountMinor={amountMinor}
           feeMinor={priced.quote?.fee_minor ?? null}
           currency={currency}
+          review={draft.review}
         />
       ) : null}
     </div>

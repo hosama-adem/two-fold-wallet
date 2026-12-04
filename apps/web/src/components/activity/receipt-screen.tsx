@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, assertOk } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/problem";
 import { receiptShareText, receiptTimeline } from "@/lib/activity/receipt";
+import { customerStatusWords } from "@/lib/activity/review-copy";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
@@ -143,9 +144,9 @@ export function ReceiptScreen({ reference }: ReceiptScreenProps) {
     <article className="animate-fade-up space-y-6" aria-labelledby="receipt-title">
       <div className="space-y-3">
         <p
-          className={`inline-flex rounded-md px-2 py-1 text-caption font-semibold uppercase tracking-[0.14em] ${stampClass}`}
+          className={`inline-flex rounded-md px-2 py-1 text-caption font-semibold ${data.status === "needs_review" ? "" : "uppercase tracking-[0.14em]"} ${stampClass}`}
         >
-          {recorded ? "Recorded" : data.status}
+          {data.status === "needs_review" ? "Needs a quick review" : recorded ? "Recorded" : customerStatusWords(data.status)}
         </p>
         <h1 id="receipt-title" className="font-display text-display text-ink">
           Receipt

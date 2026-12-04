@@ -92,14 +92,15 @@ describe("inbox and pay URL state", () => {
       box: "incoming",
       step: "done",
       ref: "TF-7K2M-9QXA",
+      review: false,
     });
   });
 
   it("drops a done or pin step the request can no longer support", () => {
-    expect(resolvePayStep({ box: "incoming", step: "done", ref: "" }, "paid")).toBe("view");
-    expect(resolvePayStep({ box: "incoming", step: "done", ref: "TF-7K2M-9QXA" }, "paid")).toBe("done");
-    expect(resolvePayStep({ box: "incoming", step: "done", ref: "TF-7K2M-9QXA" }, "pending")).toBe("view");
-    expect(resolvePayStep({ box: "incoming", step: "pin", ref: "" }, "declined")).toBe("view");
-    expect(resolvePayStep({ box: "outgoing", step: "pin", ref: "" }, "pending")).toBe("pin");
+    expect(resolvePayStep({ box: "incoming", step: "done", ref: "", review: false }, "paid")).toBe("view");
+    expect(resolvePayStep({ box: "incoming", step: "done", ref: "TF-7K2M-9QXA", review: false }, "paid")).toBe("done");
+    expect(resolvePayStep({ box: "incoming", step: "done", ref: "TF-7K2M-9QXA", review: false }, "pending")).toBe("view");
+    expect(resolvePayStep({ box: "incoming", step: "pin", ref: "", review: false }, "declined")).toBe("view");
+    expect(resolvePayStep({ box: "outgoing", step: "pin", ref: "", review: false }, "pending")).toBe("pin");
   });
 });

@@ -175,7 +175,16 @@ export function RequestDetail({ id }: { id: string }) {
         setBlocker(null);
         await refreshMoney();
         router.replace(
-          buildPayHref(id, { step: "done", ref: result.transaction.reference, box }, queryRef.current),
+          buildPayHref(
+            id,
+            {
+              step: "done",
+              ref: result.transaction.reference,
+              box,
+              review: result.transaction.status === "needs_review",
+            },
+            queryRef.current,
+          ),
         );
       } catch (err) {
         const problem = toProblem(err);
@@ -303,11 +312,7 @@ export function RequestDetail({ id }: { id: string }) {
       ) : null}
 
       {!shownProblem && showPaid ? (
-        <PaidStep
-          item={item}
-          receipt={receipt}
-          box={found.box}
-        />
+        <PaidStep item={item} receipt={receipt} box={found.box} review={query.review} />
       ) : null}
 
       {!shownProblem && !showPaid ? (
@@ -442,16 +447,36 @@ export function RequestDetail({ id }: { id: string }) {
   );
 }
 
-function PaidStep({ item, receipt, box }: { item: MoneyRequest; receipt: string; box: RequestBox }) {
+function PaidStep({
+  item,
+  receipt,
+  box,
+  review,
+}: {
+  item: MoneyRequest;
+  receipt: string;
+  box: RequestBox;
+  review: boolean;
+}) {
   const safe = /^TF-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(receipt);
   return (
     <section className="animate-fade-up space-y-4" aria-labelledby="request-title">
-      <p className="text-caption font-semibold uppercase tracking-[0.14em] text-highland">Paid</p>
+      <p
+        className={
+          review
+            ? "text-caption font-semibold text-warning"
+            : "text-caption font-semibold uppercase tracking-[0.14em] text-highland"
+        }
+      >
+        {review ? "Needs a quick review" : "Paid"}
+      </p>
       <h1 id="request-title" tabIndex={-1} className="font-display text-title text-ink outline-none">
-        Request paid
+        {review ? "Held" : "Request paid"}
       </h1>
-      <p className="text-body text-ink-muted">
-        {item.counterparty.display_name} has the money. A second tap will not charge again.
+      <p className="max-w-sm text-body text-ink-muted">
+        {review
+          ? "This payment needs a quick review. The amount stays reserved until we finish it or put it back."
+          : `${item.counterparty.display_name} has the money. A second tap will not charge again.`}
       </p>
       <MoneyText minor={item.amount_minor} currency={item.currency} className="text-amount-lg text-highland" />
       {safe ? (

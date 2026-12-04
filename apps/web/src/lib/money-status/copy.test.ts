@@ -32,6 +32,15 @@ describe("status copy", () => {
     expect(cashOutStatusCopy("failed").title).toMatch(/refunded/i);
   });
 
+  it("uses the review sentence and never says fraud", () => {
+    const copy = cashOutStatusCopy("needs_review");
+    const text = `${copy.title} ${copy.reason} ${copy.next} ${cashOutTimeline("needs_review")
+      .map((step) => `${step.label} ${step.detail}`)
+      .join(" ")}`;
+    expect(text).toContain("needs a quick review");
+    expect(text.toLowerCase()).not.toContain("fraud");
+  });
+
   it("explains simulator amount suffixes", () => {
     expect(topUpScenarioHint(1013)).toMatch(/decline/i);
     expect(topUpScenarioHint(1077)).toMatch(/delay/i);

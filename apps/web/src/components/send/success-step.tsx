@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { MoneyText } from "@/components/money/money-text";
 import { Button } from "@/components/ui/button";
+import { REVIEW_SENTENCE } from "@/lib/activity/review-copy";
 
 import { RecipientSlip, type SendRecipient } from "@/components/send/recipient-step";
 
@@ -14,6 +15,7 @@ type SuccessStepProps = {
   amountMinor: number;
   feeMinor: number | null;
   currency: string;
+  review?: boolean;
 };
 
 export function SuccessStep({
@@ -22,6 +24,7 @@ export function SuccessStep({
   amountMinor,
   feeMinor,
   currency,
+  review = false,
 }: SuccessStepProps) {
   const [copied, setCopied] = useState(false);
   const receiptHref = `/activity/${encodeURIComponent(reference)}`;
@@ -39,14 +42,22 @@ export function SuccessStep({
   return (
     <section className="animate-fade-up space-y-6" aria-labelledby="send-title">
       <div className="space-y-3">
-        <p className="animate-stamp-in inline-flex origin-left rounded-md bg-success/15 px-2 py-1 text-caption font-semibold uppercase tracking-[0.14em] text-success">
-          Recorded
+        <p
+          className={
+            review
+              ? "inline-flex rounded-md bg-warning/15 px-2 py-1 text-caption font-semibold text-warning"
+              : "animate-stamp-in inline-flex origin-left rounded-md bg-success/15 px-2 py-1 text-caption font-semibold uppercase tracking-[0.14em] text-success"
+          }
+        >
+          {review ? "Needs a quick review" : "Recorded"}
         </p>
         <h1 id="send-title" tabIndex={-1} className="font-display text-display text-ink outline-none">
-          Sent
+          {review ? "Held" : "Sent"}
         </h1>
-        <p className="text-body text-ink-muted">
-          Twofold confirmed this transfer. Both sides are on the ledger.
+        <p className="max-w-sm text-body text-ink-muted">
+          {review
+            ? `${REVIEW_SENTENCE} The amount stays reserved until we finish it or put it back.`
+            : "Twofold confirmed this transfer. Both sides are on the ledger."}
         </p>
       </div>
 

@@ -30,6 +30,8 @@ export type PayQuery = {
   box: RequestBox;
   step: PayStep;
   ref: string;
+  /** True when paying the request reserved the money for a person to finish. */
+  review: boolean;
 };
 
 function clamp(raw: string, max: number): string {
@@ -127,6 +129,7 @@ export function parsePaySearch(input: string | URLSearchParams): PayQuery {
     box: parseRequestBox(params.get("box")),
     step,
     ref: parseRef(params.get("ref")),
+    review: params.get("review") === "1",
   };
 }
 
@@ -135,11 +138,13 @@ export function buildPayHref(id: string, patch: Partial<PayQuery> = {}, base?: P
     box: patch.box ?? base?.box ?? "incoming",
     step: patch.step ?? base?.step ?? "view",
     ref: parseRef(patch.ref ?? base?.ref ?? ""),
+    review: patch.review ?? base?.review ?? false,
   };
   const params = new URLSearchParams();
   params.set("box", query.box);
   if (query.step !== "view") params.set("step", query.step);
   if (query.ref && query.step === "done") params.set("ref", query.ref);
+  if (query.review && query.step === "done") params.set("review", "1");
   return `/requests/${encodeURIComponent(id)}?${params.toString()}`;
 }
 
