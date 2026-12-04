@@ -19,9 +19,14 @@ info:
     `Cache-Control: no-store`.
 
     Every route checks the staff role. Decisions (KYC approve and reject,
-    wallet freeze and unfreeze) require a reason, and each one writes an
-    `audit_logs` row with the state before and after, in the same
-    transaction as the change. The response returns that row's `audit_id`.
+    wallet freeze and unfreeze, adjustment approve and reject) require a
+    reason, and each one writes an `audit_logs` row with the state before
+    and after, in the same transaction as the change. The response returns
+    that row's `audit_id`.
+
+    An adjustment is a draft until a different person approves it. Approval
+    posts a balanced journal. The person who drafted it cannot approve or
+    reject it. Rejecting posts nothing.
   contact:
     name: Twofold
 servers:
@@ -35,6 +40,8 @@ tags:
   - name: Wallet freeze
   - name: Transactions
   - name: Integrity
+  - name: Adjustments
+  - name: Audit
 security: []
 paths:
   /admin/v1/auth/login:
@@ -566,6 +573,260 @@ paths:
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
+  /admin/v1/adjustments:
+    get:
+      tags: [Adjustments]
+      summary: List adjustment drafts (adjustments.draft or adjustments.approve)
+      description: |
+        `pending` is oldest first. `approved` and `rejected` are newest
+        decision first. A pending row has not moved any money.
+      operationId: listAdjustments
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AdjustmentStatus"
+          description: Defaults to pending.
+      responses:
+        "200":
+          description: Adjustments in that status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdjustmentList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [Adjustments]
+      summary: Draft a balanced adjustment (adjustments.draft)
+      description: |
+        The lines must balance: the sum of debits equals the sum of credits,
+        in one currency. Saving the draft does not post a journal and does
+        not change a balance. Another staff member has to approve it.
+      operationId: createAdjustment
+      security:
+        - StaffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdjustmentDraft"
+      responses:
+        "201":
+          description: Draft saved and audited. No journal yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdjustmentResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/adjustments/{id}:
+    get:
+      tags: [Adjustments]
+      summary: Read one adjustment (adjustments.draft or adjustments.approve)
+      operationId: getAdjustment
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      responses:
+        "200":
+          description: The adjustment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Adjustment"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/adjustments/{id}/approve:
+    post:
+      tags: [Adjustments]
+      summary: Approve a draft and post its journal (adjustments.approve)
+      description: |
+        The caller must not be the staff member who drafted it (`403
+        self_approval`). Approval inserts an `adjustment` transaction and
+        posts a balanced journal in the same database transaction as the
+        audit row. A second decision is `409 adjustment_already_decided`.
+      operationId: approveAdjustment
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Posted and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdjustmentResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/adjustments/{id}/reject:
+    post:
+      tags: [Adjustments]
+      summary: Reject a draft without posting (adjustments.approve)
+      description: |
+        No journal is written. The caller must not be the person who drafted
+        it. The draft stays in the record as rejected.
+      operationId: rejectAdjustment
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Rejected and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdjustmentResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/accounts:
+    get:
+      tags: [Adjustments]
+      summary: Find accounts to put on an adjustment line (adjustments.draft)
+      description: |
+        An empty query returns the platform accounts (clearing, suspense,
+        fee revenue, payouts). A query also matches wallet owners by name.
+      operationId: searchLedgerAccounts
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        "200":
+          description: Matching accounts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerAccountList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /admin/v1/audit-logs:
+    get:
+      tags: [Audit]
+      summary: Read the audit trail (audit.read)
+      description: |
+        Newest first, 50 per page. `from` and `to` are Addis Ababa calendar
+        days and both are inclusive. `actions` lists every action recorded
+        so far, not only the ones on this page. The trail is append-only.
+      operationId: listAuditLogs
+      security:
+        - StaffBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+        - name: actor_kind
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ActorKind"
+        - name: target_type
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 40
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of the trail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
 
 components:
   parameters:
@@ -641,6 +902,8 @@ components:
         - users.freeze
         - ledger.read
         - reports.read
+        - adjustments.draft
+        - adjustments.approve
         - staff.manage
         - audit.read
 
@@ -1608,3 +1871,222 @@ components:
         audit_id:
           type: string
           format: uuid
+
+    AdjustmentStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    ActorKind:
+      type: string
+      enum: [user, staff, system, anonymous]
+
+    AdjustmentDraft:
+      type: object
+      required: [reason, currency, lines]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+        evidence_url:
+          type: string
+          maxLength: 500
+          description: Optional https link to the evidence for this correction.
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: ETB
+        lines:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/AdjustmentDraftLine"
+
+    AdjustmentDraftLine:
+      type: object
+      required: [account_id, direction, amount_minor]
+      additionalProperties: false
+      properties:
+        account_id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+          enum: [debit, credit]
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+
+    AdjustmentActor:
+      type: object
+      required: [id, display_name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+
+    AdjustmentLine:
+      type: object
+      required: [account, direction, amount_minor, currency]
+      additionalProperties: false
+      properties:
+        account:
+          $ref: "#/components/schemas/LedgerAccount"
+        direction:
+          type: string
+          enum: [debit, credit]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+
+    Adjustment:
+      type: object
+      required:
+        - id
+        - status
+        - reason
+        - evidence_url
+        - currency
+        - amount_minor
+        - lines
+        - created_by
+        - decided_by
+        - decision_reason
+        - journal_id
+        - transaction_id
+        - created_at
+        - decided_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/AdjustmentStatus"
+        reason:
+          type: string
+        evidence_url:
+          type: [string, "null"]
+        currency:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+          description: The balanced total, equal to the sum of the debits.
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdjustmentLine"
+        created_by:
+          $ref: "#/components/schemas/AdjustmentActor"
+        decided_by:
+          oneOf:
+            - $ref: "#/components/schemas/AdjustmentActor"
+            - type: "null"
+        decision_reason:
+          type: [string, "null"]
+        journal_id:
+          type: [string, "null"]
+          format: uuid
+          description: Set only once the adjustment is approved and the journal exists.
+        transaction_id:
+          type: [string, "null"]
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: [string, "null"]
+          format: date-time
+
+    AdjustmentList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Adjustment"
+
+    AdjustmentResult:
+      type: object
+      required: [adjustment, audit_id]
+      additionalProperties: false
+      properties:
+        adjustment:
+          $ref: "#/components/schemas/Adjustment"
+        audit_id:
+          type: string
+          format: uuid
+
+    LedgerAccountList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerAccount"
+
+    AuditEntry:
+      type: object
+      required: [id, actor_kind, actor_name, actor_role, actor_id, action, target_type, target_id, summary, request_id, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_kind:
+          $ref: "#/components/schemas/ActorKind"
+        actor_name:
+          type: [string, "null"]
+        actor_role:
+          type: [string, "null"]
+          description: Set for staff. Customers have no console role.
+        actor_id:
+          type: [string, "null"]
+          format: uuid
+        action:
+          type: string
+        target_type:
+          type: [string, "null"]
+        target_id:
+          type: [string, "null"]
+          format: uuid
+        summary:
+          type: object
+          additionalProperties: true
+          description: Before and after, plus the reason. Never a secret.
+        request_id:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    AuditPage:
+      type: object
+      required: [items, next_cursor, actions]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        next_cursor:
+          type: [string, "null"]
+        actions:
+          type: array
+          description: Every distinct action in the trail, for the filter.
+          items:
+            type: string

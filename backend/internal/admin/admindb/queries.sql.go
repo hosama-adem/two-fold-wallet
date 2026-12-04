@@ -56,6 +56,27 @@ func (q *Queries) AcceptTOTPStep(ctx context.Context, arg AcceptTOTPStepParams) 
 	return i, err
 }
 
+const completeAdjustmentTransaction = `-- name: CompleteAdjustmentTransaction :execrows
+UPDATE transactions
+SET status = 'completed',
+    completed_at = $2
+WHERE id = $1
+  AND status = 'pending'
+`
+
+type CompleteAdjustmentTransactionParams struct {
+	ID          uuid.UUID  `json:"id"`
+	CompletedAt *time.Time `json:"completed_at"`
+}
+
+func (q *Queries) CompleteAdjustmentTransaction(ctx context.Context, arg CompleteAdjustmentTransactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeAdjustmentTransaction, arg.ID, arg.CompletedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const confirmTOTP = `-- name: ConfirmTOTP :one
 UPDATE staff_users
 SET totp_secret = totp_pending_secret,
@@ -217,6 +238,73 @@ func (q *Queries) DecideKYCSubmission(ctx context.Context, arg DecideKYCSubmissi
 	return i, err
 }
 
+const getAdjustmentView = `-- name: GetAdjustmentView :one
+SELECT
+    a.id,
+    a.status,
+    a.reason,
+    a.evidence_url,
+    a.currency,
+    a.amount_minor,
+    a.lines,
+    a.created_by,
+    c.display_name AS creator_name,
+    a.decided_by,
+    d.display_name AS decider_name,
+    a.decision_reason,
+    a.journal_id,
+    a.transaction_id,
+    a.created_at,
+    a.decided_at
+FROM adjustments a
+JOIN staff_users c ON c.id = a.created_by
+LEFT JOIN staff_users d ON d.id = a.decided_by
+WHERE a.id = $1
+`
+
+type GetAdjustmentViewRow struct {
+	ID             uuid.UUID       `json:"id"`
+	Status         string          `json:"status"`
+	Reason         string          `json:"reason"`
+	EvidenceUrl    *string         `json:"evidence_url"`
+	Currency       string          `json:"currency"`
+	AmountMinor    int64           `json:"amount_minor"`
+	Lines          json.RawMessage `json:"lines"`
+	CreatedBy      uuid.UUID       `json:"created_by"`
+	CreatorName    string          `json:"creator_name"`
+	DecidedBy      *uuid.UUID      `json:"decided_by"`
+	DeciderName    *string         `json:"decider_name"`
+	DecisionReason *string         `json:"decision_reason"`
+	JournalID      *uuid.UUID      `json:"journal_id"`
+	TransactionID  *uuid.UUID      `json:"transaction_id"`
+	CreatedAt      time.Time       `json:"created_at"`
+	DecidedAt      *time.Time      `json:"decided_at"`
+}
+
+func (q *Queries) GetAdjustmentView(ctx context.Context, id uuid.UUID) (GetAdjustmentViewRow, error) {
+	row := q.db.QueryRow(ctx, getAdjustmentView, id)
+	var i GetAdjustmentViewRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.Reason,
+		&i.EvidenceUrl,
+		&i.Currency,
+		&i.AmountMinor,
+		&i.Lines,
+		&i.CreatedBy,
+		&i.CreatorName,
+		&i.DecidedBy,
+		&i.DeciderName,
+		&i.DecisionReason,
+		&i.JournalID,
+		&i.TransactionID,
+		&i.CreatedAt,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
 const getCustomer = `-- name: GetCustomer :one
 SELECT
     id,
@@ -285,6 +373,59 @@ func (q *Queries) GetIntegrityReport(ctx context.Context, id uuid.UUID) (Integri
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getLedgerAccounts = `-- name: GetLedgerAccounts :many
+SELECT
+    a.id,
+    a.code,
+    a.type,
+    a.currency,
+    a.owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM accounts a
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE a.id = ANY($1::uuid[])
+`
+
+type GetLedgerAccountsRow struct {
+	ID           uuid.UUID  `json:"id"`
+	Code         string     `json:"code"`
+	Type         string     `json:"type"`
+	Currency     string     `json:"currency"`
+	OwnerUserID  *uuid.UUID `json:"owner_user_id"`
+	OwnerName    *string    `json:"owner_name"`
+	MerchantName *string    `json:"merchant_name"`
+}
+
+func (q *Queries) GetLedgerAccounts(ctx context.Context, ids []uuid.UUID) ([]GetLedgerAccountsRow, error) {
+	rows, err := q.db.Query(ctx, getLedgerAccounts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetLedgerAccountsRow{}
+	for rows.Next() {
+		var i GetLedgerAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Type,
+			&i.Currency,
+			&i.OwnerUserID,
+			&i.OwnerName,
+			&i.MerchantName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getStaffByEmail = `-- name: GetStaffByEmail :one
@@ -486,6 +627,136 @@ func (q *Queries) GetTransactionProviderPayment(ctx context.Context, transaction
 	return i, err
 }
 
+const insertAdjustment = `-- name: InsertAdjustment :one
+INSERT INTO adjustments (
+    id,
+    status,
+    reason,
+    evidence_url,
+    currency,
+    amount_minor,
+    lines,
+    created_by,
+    created_at
+) VALUES (
+    $1, 'pending', $2, $3, $4, $5, $6, $7, $8
+)
+RETURNING id, status, reason, evidence_url, currency, amount_minor, lines, created_by, decided_by, decision_reason, journal_id, transaction_id, created_at, decided_at
+`
+
+type InsertAdjustmentParams struct {
+	ID          uuid.UUID       `json:"id"`
+	Reason      string          `json:"reason"`
+	EvidenceUrl *string         `json:"evidence_url"`
+	Currency    string          `json:"currency"`
+	AmountMinor int64           `json:"amount_minor"`
+	Lines       json.RawMessage `json:"lines"`
+	CreatedBy   uuid.UUID       `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentParams) (Adjustment, error) {
+	row := q.db.QueryRow(ctx, insertAdjustment,
+		arg.ID,
+		arg.Reason,
+		arg.EvidenceUrl,
+		arg.Currency,
+		arg.AmountMinor,
+		arg.Lines,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var i Adjustment
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.Reason,
+		&i.EvidenceUrl,
+		&i.Currency,
+		&i.AmountMinor,
+		&i.Lines,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecisionReason,
+		&i.JournalID,
+		&i.TransactionID,
+		&i.CreatedAt,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
+const insertAdjustmentEvent = `-- name: InsertAdjustmentEvent :exec
+INSERT INTO transaction_events (
+    id,
+    transaction_id,
+    from_status,
+    to_status,
+    reason,
+    actor,
+    created_at
+) VALUES (
+    $1, $2, 'pending', 'completed', $3, 'staff', $4
+)
+`
+
+type InsertAdjustmentEventParams struct {
+	ID            uuid.UUID `json:"id"`
+	TransactionID uuid.UUID `json:"transaction_id"`
+	Reason        *string   `json:"reason"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+func (q *Queries) InsertAdjustmentEvent(ctx context.Context, arg InsertAdjustmentEventParams) error {
+	_, err := q.db.Exec(ctx, insertAdjustmentEvent,
+		arg.ID,
+		arg.TransactionID,
+		arg.Reason,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertAdjustmentTransaction = `-- name: InsertAdjustmentTransaction :one
+INSERT INTO transactions (
+    id,
+    reference,
+    kind,
+    status,
+    amount_minor,
+    fee_minor,
+    currency,
+    note,
+    created_at
+) VALUES (
+    $1, $2, 'adjustment', 'pending', $3, 0, $4, $5, $6
+)
+RETURNING id
+`
+
+type InsertAdjustmentTransactionParams struct {
+	ID          uuid.UUID `json:"id"`
+	Reference   string    `json:"reference"`
+	AmountMinor int64     `json:"amount_minor"`
+	Currency    string    `json:"currency"`
+	Note        *string   `json:"note"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (q *Queries) InsertAdjustmentTransaction(ctx context.Context, arg InsertAdjustmentTransactionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertAdjustmentTransaction,
+		arg.ID,
+		arg.Reference,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.Note,
+		arg.CreatedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertStaff = `-- name: InsertStaff :one
 INSERT INTO staff_users (
     id,
@@ -564,6 +835,229 @@ func (q *Queries) LatestIntegrityReport(ctx context.Context, kind string) (Integ
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAdjustments = `-- name: ListAdjustments :many
+SELECT
+    a.id,
+    a.status,
+    a.reason,
+    a.evidence_url,
+    a.currency,
+    a.amount_minor,
+    a.lines,
+    a.created_by,
+    c.display_name AS creator_name,
+    a.decided_by,
+    d.display_name AS decider_name,
+    a.decision_reason,
+    a.journal_id,
+    a.transaction_id,
+    a.created_at,
+    a.decided_at
+FROM adjustments a
+JOIN staff_users c ON c.id = a.created_by
+LEFT JOIN staff_users d ON d.id = a.decided_by
+WHERE a.status = $1
+ORDER BY
+    CASE WHEN a.status = 'pending' THEN a.created_at END ASC,
+    CASE WHEN a.status <> 'pending' THEN a.decided_at END DESC,
+    a.id
+LIMIT 100
+`
+
+type ListAdjustmentsRow struct {
+	ID             uuid.UUID       `json:"id"`
+	Status         string          `json:"status"`
+	Reason         string          `json:"reason"`
+	EvidenceUrl    *string         `json:"evidence_url"`
+	Currency       string          `json:"currency"`
+	AmountMinor    int64           `json:"amount_minor"`
+	Lines          json.RawMessage `json:"lines"`
+	CreatedBy      uuid.UUID       `json:"created_by"`
+	CreatorName    string          `json:"creator_name"`
+	DecidedBy      *uuid.UUID      `json:"decided_by"`
+	DeciderName    *string         `json:"decider_name"`
+	DecisionReason *string         `json:"decision_reason"`
+	JournalID      *uuid.UUID      `json:"journal_id"`
+	TransactionID  *uuid.UUID      `json:"transaction_id"`
+	CreatedAt      time.Time       `json:"created_at"`
+	DecidedAt      *time.Time      `json:"decided_at"`
+}
+
+// Pending is drafted oldest-first. Decided rows are newest decision first.
+func (q *Queries) ListAdjustments(ctx context.Context, status string) ([]ListAdjustmentsRow, error) {
+	rows, err := q.db.Query(ctx, listAdjustments, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAdjustmentsRow{}
+	for rows.Next() {
+		var i ListAdjustmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.Reason,
+			&i.EvidenceUrl,
+			&i.Currency,
+			&i.AmountMinor,
+			&i.Lines,
+			&i.CreatedBy,
+			&i.CreatorName,
+			&i.DecidedBy,
+			&i.DeciderName,
+			&i.DecisionReason,
+			&i.JournalID,
+			&i.TransactionID,
+			&i.CreatedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditActions = `-- name: ListAuditActions :many
+SELECT DISTINCT action
+FROM audit_logs
+ORDER BY action
+`
+
+func (q *Queries) ListAuditActions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listAuditActions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var action string
+		if err := rows.Scan(&action); err != nil {
+			return nil, err
+		}
+		items = append(items, action)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditLogs = `-- name: ListAuditLogs :many
+SELECT
+    a.id,
+    a.actor_kind,
+    a.actor_user_id,
+    a.actor_staff_id,
+    a.action,
+    a.target_type,
+    a.target_id,
+    a.summary,
+    a.request_id,
+    a.created_at,
+    s.display_name AS staff_name,
+    s.role AS staff_role,
+    u.display_name AS user_name
+FROM audit_logs a
+LEFT JOIN staff_users s ON s.id = a.actor_staff_id
+LEFT JOIN users u ON u.id = a.actor_user_id
+WHERE ($1::text = '' OR a.action = $1)
+  AND ($2::text = '' OR a.actor_kind = $2)
+  AND ($3::text = '' OR a.target_type = $3)
+  AND ($4::timestamptz IS NULL OR a.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR a.created_at < $5)
+  AND (
+        $6::text = ''
+        OR a.action ILIKE '%' || $6::text || '%'
+        OR coalesce(s.display_name, '') ILIKE '%' || $6::text || '%'
+        OR coalesce(u.display_name, '') ILIKE '%' || $6::text || '%'
+        OR coalesce(a.target_type, '') ILIKE '%' || $6::text || '%'
+        OR a.target_id::text = $6::text
+      )
+  AND (
+        $7::timestamptz IS NULL
+        OR (a.created_at, a.id) < ($7::timestamptz, $8::uuid)
+      )
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT $9
+`
+
+type ListAuditLogsParams struct {
+	Action     string     `json:"action"`
+	ActorKind  string     `json:"actor_kind"`
+	TargetType string     `json:"target_type"`
+	FromAt     *time.Time `json:"from_at"`
+	UntilAt    *time.Time `json:"until_at"`
+	Term       string     `json:"term"`
+	CursorAt   *time.Time `json:"cursor_at"`
+	CursorID   *uuid.UUID `json:"cursor_id"`
+	RowLimit   int32      `json:"row_limit"`
+}
+
+type ListAuditLogsRow struct {
+	ID           uuid.UUID       `json:"id"`
+	ActorKind    string          `json:"actor_kind"`
+	ActorUserID  *uuid.UUID      `json:"actor_user_id"`
+	ActorStaffID *uuid.UUID      `json:"actor_staff_id"`
+	Action       string          `json:"action"`
+	TargetType   *string         `json:"target_type"`
+	TargetID     *uuid.UUID      `json:"target_id"`
+	Summary      json.RawMessage `json:"summary"`
+	RequestID    *string         `json:"request_id"`
+	CreatedAt    time.Time       `json:"created_at"`
+	StaffName    *string         `json:"staff_name"`
+	StaffRole    *string         `json:"staff_role"`
+	UserName     *string         `json:"user_name"`
+}
+
+func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditLogs,
+		arg.Action,
+		arg.ActorKind,
+		arg.TargetType,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.Term,
+		arg.CursorAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAuditLogsRow{}
+	for rows.Next() {
+		var i ListAuditLogsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorKind,
+			&i.ActorUserID,
+			&i.ActorStaffID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Summary,
+			&i.RequestID,
+			&i.CreatedAt,
+			&i.StaffName,
+			&i.StaffRole,
+			&i.UserName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCustomerActivity = `-- name: ListCustomerActivity :many
@@ -1183,6 +1677,34 @@ func (q *Queries) ListTransactionJournals(ctx context.Context, transactionID *uu
 	return items, nil
 }
 
+const lockAdjustment = `-- name: LockAdjustment :one
+SELECT id, status, reason, evidence_url, currency, amount_minor, lines, created_by, decided_by, decision_reason, journal_id, transaction_id, created_at, decided_at FROM adjustments
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockAdjustment(ctx context.Context, id uuid.UUID) (Adjustment, error) {
+	row := q.db.QueryRow(ctx, lockAdjustment, id)
+	var i Adjustment
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.Reason,
+		&i.EvidenceUrl,
+		&i.Currency,
+		&i.AmountMinor,
+		&i.Lines,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecisionReason,
+		&i.JournalID,
+		&i.TransactionID,
+		&i.CreatedAt,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
 const lockCustomerTier = `-- name: LockCustomerTier :one
 SELECT kyc_tier FROM users
 WHERE id = $1
@@ -1239,6 +1761,104 @@ func (q *Queries) LockWallet(ctx context.Context, id uuid.UUID) (Wallet, error) 
 		&i.FrozenReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markAdjustmentApproved = `-- name: MarkAdjustmentApproved :one
+UPDATE adjustments
+SET status = 'approved',
+    decided_by = $1,
+    decision_reason = $2,
+    journal_id = $3,
+    transaction_id = $4,
+    decided_at = $5
+WHERE id = $6
+  AND status = 'pending'
+  AND created_by <> $1
+RETURNING id, status, reason, evidence_url, currency, amount_minor, lines, created_by, decided_by, decision_reason, journal_id, transaction_id, created_at, decided_at
+`
+
+type MarkAdjustmentApprovedParams struct {
+	DecidedBy      *uuid.UUID `json:"decided_by"`
+	DecisionReason *string    `json:"decision_reason"`
+	JournalID      *uuid.UUID `json:"journal_id"`
+	TransactionID  *uuid.UUID `json:"transaction_id"`
+	DecidedAt      *time.Time `json:"decided_at"`
+	ID             uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) MarkAdjustmentApproved(ctx context.Context, arg MarkAdjustmentApprovedParams) (Adjustment, error) {
+	row := q.db.QueryRow(ctx, markAdjustmentApproved,
+		arg.DecidedBy,
+		arg.DecisionReason,
+		arg.JournalID,
+		arg.TransactionID,
+		arg.DecidedAt,
+		arg.ID,
+	)
+	var i Adjustment
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.Reason,
+		&i.EvidenceUrl,
+		&i.Currency,
+		&i.AmountMinor,
+		&i.Lines,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecisionReason,
+		&i.JournalID,
+		&i.TransactionID,
+		&i.CreatedAt,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
+const markAdjustmentRejected = `-- name: MarkAdjustmentRejected :one
+UPDATE adjustments
+SET status = 'rejected',
+    decided_by = $1,
+    decision_reason = $2,
+    decided_at = $3
+WHERE id = $4
+  AND status = 'pending'
+  AND created_by <> $1
+RETURNING id, status, reason, evidence_url, currency, amount_minor, lines, created_by, decided_by, decision_reason, journal_id, transaction_id, created_at, decided_at
+`
+
+type MarkAdjustmentRejectedParams struct {
+	DecidedBy      *uuid.UUID `json:"decided_by"`
+	DecisionReason *string    `json:"decision_reason"`
+	DecidedAt      *time.Time `json:"decided_at"`
+	ID             uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) MarkAdjustmentRejected(ctx context.Context, arg MarkAdjustmentRejectedParams) (Adjustment, error) {
+	row := q.db.QueryRow(ctx, markAdjustmentRejected,
+		arg.DecidedBy,
+		arg.DecisionReason,
+		arg.DecidedAt,
+		arg.ID,
+	)
+	var i Adjustment
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.Reason,
+		&i.EvidenceUrl,
+		&i.Currency,
+		&i.AmountMinor,
+		&i.Lines,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecisionReason,
+		&i.JournalID,
+		&i.TransactionID,
+		&i.CreatedAt,
+		&i.DecidedAt,
 	)
 	return i, err
 }
@@ -1382,6 +2002,78 @@ func (q *Queries) SearchCustomers(ctx context.Context, arg SearchCustomersParams
 			&i.Status,
 			&i.CreatedAt,
 			&i.Frozen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchLedgerAccounts = `-- name: SearchLedgerAccounts :many
+SELECT
+    a.id,
+    a.code,
+    a.type,
+    a.currency,
+    a.owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM accounts a
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE (
+        $1::text = ''
+        OR a.code ILIKE '%' || $1::text || '%'
+        OR u.display_name ILIKE '%' || $1::text || '%'
+        OR m.display_name ILIKE '%' || $1::text || '%'
+        OR a.id = $2::uuid
+    )
+  AND (
+        $1::text <> ''
+        OR a.owner_user_id IS NULL
+    )
+ORDER BY (a.owner_user_id IS NOT NULL), a.code
+LIMIT 20
+`
+
+type SearchLedgerAccountsParams struct {
+	Term string     `json:"term"`
+	ID   *uuid.UUID `json:"id"`
+}
+
+type SearchLedgerAccountsRow struct {
+	ID           uuid.UUID  `json:"id"`
+	Code         string     `json:"code"`
+	Type         string     `json:"type"`
+	Currency     string     `json:"currency"`
+	OwnerUserID  *uuid.UUID `json:"owner_user_id"`
+	OwnerName    *string    `json:"owner_name"`
+	MerchantName *string    `json:"merchant_name"`
+}
+
+// An empty term lists platform accounts only. A term searches codes and names.
+// Wildcards in the term arrive escaped.
+func (q *Queries) SearchLedgerAccounts(ctx context.Context, arg SearchLedgerAccountsParams) ([]SearchLedgerAccountsRow, error) {
+	rows, err := q.db.Query(ctx, searchLedgerAccounts, arg.Term, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchLedgerAccountsRow{}
+	for rows.Next() {
+		var i SearchLedgerAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Type,
+			&i.Currency,
+			&i.OwnerUserID,
+			&i.OwnerName,
+			&i.MerchantName,
 		); err != nil {
 			return nil, err
 		}

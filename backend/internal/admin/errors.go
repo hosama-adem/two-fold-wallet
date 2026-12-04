@@ -24,6 +24,9 @@ const (
 	CodeWalletFrozen       = "wallet_already_frozen"
 	CodeCheckUnavailable   = "check_unavailable"
 	CodeCheckFailed        = "check_failed"
+	CodeSelfApproval       = "self_approval"
+	CodeAdjustmentDecided  = "adjustment_already_decided"
+	CodeAdjustmentOverdraw = "adjustment_overdraw"
 )
 
 // ErrAdminExists stops the bootstrap command once an admin is already active.
@@ -92,4 +95,19 @@ func checkUnavailable(kind string) *httpx.Error {
 func checkFailed() *httpx.Error {
 	return httpx.New(http.StatusServiceUnavailable, CodeCheckFailed, "Service Unavailable",
 		"The check could not start or write its report. Try again in a minute.")
+}
+
+func selfApproval() *httpx.Error {
+	return httpx.New(http.StatusForbidden, CodeSelfApproval, "Forbidden",
+		"You drafted this adjustment. Someone else has to approve or reject it.")
+}
+
+func adjustmentDecided(status string) *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeAdjustmentDecided, "Conflict",
+		fmt.Sprintf("This adjustment was already %s. Refresh the queue.", status))
+}
+
+func adjustmentOverdraw() *httpx.Error {
+	return httpx.New(http.StatusUnprocessableEntity, CodeAdjustmentOverdraw, "Unprocessable Entity",
+		"Approving this would take a wallet below zero, so nothing was posted. The draft is still pending.")
 }

@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   ScrollText,
+  Stamp,
   UserCog,
   Users,
   X,
@@ -32,6 +33,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   kyc: BadgeCheck,
   ledger: BookOpen,
   reports: FileBarChart,
+  adjustments: Stamp,
   staff: UserCog,
   audit: ScrollText,
 };

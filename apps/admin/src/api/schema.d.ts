@@ -351,6 +351,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List adjustment drafts (adjustments.draft or adjustments.approve)
+         * @description `pending` is oldest first. `approved` and `rejected` are newest
+         *     decision first. A pending row has not moved any money.
+         */
+        get: operations["listAdjustments"];
+        put?: never;
+        /**
+         * Draft a balanced adjustment (adjustments.draft)
+         * @description The lines must balance: the sum of debits equals the sum of credits,
+         *     in one currency. Saving the draft does not post a journal and does
+         *     not change a balance. Another staff member has to approve it.
+         */
+        post: operations["createAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/adjustments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one adjustment (adjustments.draft or adjustments.approve) */
+        get: operations["getAdjustment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/adjustments/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a draft and post its journal (adjustments.approve)
+         * @description The caller must not be the staff member who drafted it (`403
+         *     self_approval`). Approval inserts an `adjustment` transaction and
+         *     posts a balanced journal in the same database transaction as the
+         *     audit row. A second decision is `409 adjustment_already_decided`.
+         */
+        post: operations["approveAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/adjustments/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a draft without posting (adjustments.approve)
+         * @description No journal is written. The caller must not be the person who drafted
+         *     it. The draft stays in the record as rejected.
+         */
+        post: operations["rejectAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find accounts to put on an adjustment line (adjustments.draft)
+         * @description An empty query returns the platform accounts (clearing, suspense,
+         *     fee revenue, payouts). A query also matches wallet owners by name.
+         */
+        get: operations["searchLedgerAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the audit trail (audit.read)
+         * @description Newest first, 50 per page. `from` and `to` are Addis Ababa calendar
+         *     days and both are inclusive. `actions` lists every action recorded
+         *     so far, not only the ones on this page. The trail is append-only.
+         */
+        get: operations["listAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -373,7 +504,7 @@ export interface components {
         /** @enum {string} */
         StaffRole: "support" | "compliance" | "finance" | "admin";
         /** @enum {string} */
-        StaffPermission: "users.read" | "kyc.review" | "users.freeze" | "ledger.read" | "reports.read" | "staff.manage" | "audit.read";
+        StaffPermission: "users.read" | "kyc.review" | "users.freeze" | "ledger.read" | "reports.read" | "adjustments.draft" | "adjustments.approve" | "staff.manage" | "audit.read";
         StaffLoginRequest: {
             /**
              * Format: email
@@ -864,6 +995,105 @@ export interface components {
             report: components["schemas"]["IntegrityReport"];
             /** Format: uuid */
             audit_id: string;
+        };
+        /** @enum {string} */
+        AdjustmentStatus: "pending" | "approved" | "rejected";
+        /** @enum {string} */
+        ActorKind: "user" | "staff" | "system" | "anonymous";
+        AdjustmentDraft: {
+            reason: string;
+            /** @description Optional https link to the evidence for this correction. */
+            evidence_url?: string;
+            /** @example ETB */
+            currency: string;
+            lines: components["schemas"]["AdjustmentDraftLine"][];
+        };
+        AdjustmentDraftLine: {
+            /** Format: uuid */
+            account_id: string;
+            /** @enum {string} */
+            direction: "debit" | "credit";
+            /** Format: int64 */
+            amount_minor: number;
+        };
+        AdjustmentActor: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+        };
+        AdjustmentLine: {
+            account: components["schemas"]["LedgerAccount"];
+            /** @enum {string} */
+            direction: "debit" | "credit";
+            /** Format: int64 */
+            amount_minor: number;
+            currency: string;
+        };
+        Adjustment: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["AdjustmentStatus"];
+            reason: string;
+            evidence_url: string | null;
+            currency: string;
+            /**
+             * Format: int64
+             * @description The balanced total, equal to the sum of the debits.
+             */
+            amount_minor: number;
+            lines: components["schemas"]["AdjustmentLine"][];
+            created_by: components["schemas"]["AdjustmentActor"];
+            decided_by: components["schemas"]["AdjustmentActor"] | null;
+            decision_reason: string | null;
+            /**
+             * Format: uuid
+             * @description Set only once the adjustment is approved and the journal exists.
+             */
+            journal_id: string | null;
+            /** Format: uuid */
+            transaction_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at: string | null;
+        };
+        AdjustmentList: {
+            items: components["schemas"]["Adjustment"][];
+        };
+        AdjustmentResult: {
+            adjustment: components["schemas"]["Adjustment"];
+            /** Format: uuid */
+            audit_id: string;
+        };
+        LedgerAccountList: {
+            items: components["schemas"]["LedgerAccount"][];
+        };
+        AuditEntry: {
+            /** Format: uuid */
+            id: string;
+            actor_kind: components["schemas"]["ActorKind"];
+            actor_name: string | null;
+            /** @description Set for staff. Customers have no console role. */
+            actor_role: string | null;
+            /** Format: uuid */
+            actor_id: string | null;
+            action: string;
+            target_type: string | null;
+            /** Format: uuid */
+            target_id: string | null;
+            /** @description Before and after, plus the reason. Never a secret. */
+            summary: {
+                [key: string]: unknown;
+            };
+            request_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AuditPage: {
+            items: components["schemas"]["AuditEntry"][];
+            next_cursor: string | null;
+            /** @description Every distinct action in the trail, for the filter. */
+            actions: string[];
         };
     };
     responses: {
@@ -1382,6 +1612,205 @@ export interface operations {
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+        };
+    };
+    listAdjustments: {
+        parameters: {
+            query?: {
+                /** @description Defaults to pending. */
+                status?: components["schemas"]["AdjustmentStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Adjustments in that status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    createAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentDraft"];
+            };
+        };
+        responses: {
+            /** @description Draft saved and audited. No journal yet. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adjustment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Adjustment"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    approveAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Posted and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    rejectAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Rejected and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    searchLedgerAccounts: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAccountList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    listAuditLogs: {
+        parameters: {
+            query?: {
+                q?: string;
+                action?: string;
+                actor_kind?: components["schemas"]["ActorKind"];
+                target_type?: string;
+                from?: string;
+                to?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the trail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
 }

@@ -65,6 +65,21 @@ export function describeProblem(err: unknown): { message: string; recovery: Reco
       };
     case "check_failed":
       return { message: "The check could not start. Wait a minute and run it again.", recovery: "retry" };
+    case "self_approval":
+      return {
+        message: "You drafted this adjustment. Someone else has to approve or reject it.",
+        recovery: "retry",
+      };
+    case "adjustment_already_decided":
+      return {
+        message: "Someone already decided this adjustment. The queue has been refreshed.",
+        recovery: "restart",
+      };
+    case "adjustment_overdraw":
+      return {
+        message: "Approving this would take a wallet below zero, so nothing was posted. The draft is still waiting.",
+        recovery: "retry",
+      };
     default:
       return { message: err.problem.detail ?? "Something went wrong. Try again.", recovery: "retry" };
   }

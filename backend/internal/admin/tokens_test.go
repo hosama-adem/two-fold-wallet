@@ -118,10 +118,13 @@ func TestEachRoleHoldsOnlyItsOwnJob(t *testing.T) {
 	want := map[Role][]Permission{
 		RoleSupport:    {PermUsersRead},
 		RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead},
-		RoleFinance:    {PermLedgerRead, PermReportsRead},
+		RoleFinance:    {PermLedgerRead, PermReportsRead, PermAdjustmentsDraft, PermAdjustmentsApprove},
 		RoleAdmin:      {PermUsersRead, PermStaffManage, PermAuditRead},
 	}
-	all := []Permission{PermUsersRead, PermKYCReview, PermUsersFreeze, PermLedgerRead, PermReportsRead, PermStaffManage, PermAuditRead}
+	all := []Permission{
+		PermUsersRead, PermKYCReview, PermUsersFreeze, PermLedgerRead, PermReportsRead,
+		PermAdjustmentsDraft, PermAdjustmentsApprove, PermStaffManage, PermAuditRead,
+	}
 	for _, role := range Roles() {
 		held := map[Permission]bool{}
 		for _, p := range want[role] {
