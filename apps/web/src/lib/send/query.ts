@@ -14,6 +14,8 @@ export type SendDraft = {
   note: string;
   /** Receipt reference after the server records the transfer. */
   ref: string;
+  /** True when the payment is reserved and waiting on a person. */
+  review: boolean;
 };
 
 const NOTE_MAX = 140;
@@ -52,6 +54,7 @@ export function parseSendSearch(input: string | URLSearchParams): SendDraft {
     amount: parseAmountDigits(params.get("amount")),
     note: sanitizeNote(params.get("note") ?? ""),
     ref: parseRef(params.get("ref")),
+    review: params.get("review") === "1",
   };
 }
 
@@ -65,6 +68,7 @@ export function buildSendHref(
     amount: parseAmountDigits(patch.amount ?? base?.amount ?? ""),
     note: sanitizeNote(patch.note ?? base?.note ?? ""),
     ref: parseRef(patch.ref ?? base?.ref ?? ""),
+    review: patch.review ?? base?.review ?? false,
   };
 
   const params = new URLSearchParams();
@@ -73,6 +77,7 @@ export function buildSendHref(
   if (draft.amount) params.set("amount", draft.amount);
   if (draft.note) params.set("note", draft.note);
   if (draft.ref && draft.step === "done") params.set("ref", draft.ref);
+  if (draft.review && draft.step === "done") params.set("review", "1");
 
   const qs = params.toString();
   return qs ? `/send?${qs}` : "/send";

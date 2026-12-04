@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 
+import { customerStatusWords, REVIEW_SENTENCE } from "@/lib/activity/review-copy";
 import { formatMoney } from "@/lib/money";
 
 type Receipt = components["schemas"]["Receipt"];
@@ -47,6 +48,18 @@ export function receiptTimeline(receipt: Receipt): ReceiptStep[] {
     ];
   }
 
+  if (receipt.status === "needs_review") {
+    return [
+      created,
+      {
+        id: "review",
+        label: "Needs a quick review",
+        detail: `${REVIEW_SENTENCE} We'll finish it or put the amount back.`,
+        state: "current",
+      },
+    ];
+  }
+
   if (FINAL_FAILED.has(receipt.status)) {
     return [
       created,
@@ -81,7 +94,7 @@ export function receiptShareText(receipt: Receipt): string {
   const lines = [
     `Twofold ${kind}`,
     `${amount}${party ? ` · ${party}` : ""}`,
-    `Status: ${capitalize(receipt.status)}`,
+    `Status: ${customerStatusWords(receipt.status)}`,
     `Ref: ${receipt.reference}`,
     receipt.created_at_addis,
   ];

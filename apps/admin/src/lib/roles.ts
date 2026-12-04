@@ -14,7 +14,7 @@ export const ROLE_LABEL: Record<StaffRole, string> = {
 
 export const ROLE_SUMMARY: Record<StaffRole, string> = {
   support: "Helps customers. Can look people up, cannot change money or limits.",
-  compliance: "Reviews identity and risk. Can freeze accounts and read the audit trail.",
+  compliance: "Reviews identity and held payments. Can freeze accounts and read the audit trail.",
   finance: "Watches the books. Drafts adjustments and approves someone else's. Reads the ledger and settlement reports.",
   admin: "Runs the console. Manages staff accounts and reads the audit trail.",
 };
@@ -29,4 +29,5 @@ export const PERMISSION_LABEL: Record<StaffPermission, string> = {
   "adjustments.approve": "Approve or reject someone else's adjustments",
   "staff.manage": "Manage staff accounts",
   "audit.read": "Read the audit trail",
+  "risk.review": "Review held payments",
 };

@@ -169,3 +169,38 @@ export async function searchAccounts(q: string): Promise<LedgerAccount[]> {
 export async function listAuditLogs(query: AuditQuery): Promise<AuditPage> {
   return unwrap(await api.GET("/admin/v1/audit-logs", { params: { query } }));
 }
+
+export type RiskFlag = components["schemas"]["RiskFlag"];
+export type RiskFlagDetail = components["schemas"]["RiskFlagDetail"];
+export type RiskRule = components["schemas"]["RiskRule"];
+export type RiskResult = components["schemas"]["RiskResult"];
+export type RiskHistoryItem = components["schemas"]["RiskHistory"];
+
+export async function listRiskFlags(filter: {
+  status: "open" | "cleared" | "confirmed";
+  outcome?: "hold" | "flag";
+  q?: string;
+}): Promise<RiskFlag[]> {
+  const query: { status: "open" | "cleared" | "confirmed"; outcome?: "hold" | "flag"; q?: string } = {
+    status: filter.status,
+  };
+  if (filter.outcome) query.outcome = filter.outcome;
+  const q = filter.q?.trim();
+  if (q) query.q = q;
+  const data = await unwrap(await api.GET("/admin/v1/risk/flags", { params: { query } }));
+  return data.items;
+}
+
+export async function getRiskFlag(id: string): Promise<RiskFlagDetail> {
+  return unwrap(await api.GET("/admin/v1/risk/flags/{id}", { params: { path: { id } } }));
+}
+
+export async function decideRiskFlag(id: string, release: boolean, reason: string): Promise<RiskResult> {
+  const params = { path: { id } };
+  const body = { reason };
+  return unwrap(
+    release
+      ? await api.POST("/admin/v1/risk/flags/{id}/release", { params, body })
+      : await api.POST("/admin/v1/risk/flags/{id}/reject", { params, body }),
+  );
+}

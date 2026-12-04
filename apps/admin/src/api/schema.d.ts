@@ -351,6 +351,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/risk/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Queue of risk flags (risk.review)
+         * @description `open` is oldest first, so the payment that has waited longest is next.
+         *     `cleared` and `confirmed` are newest decision first. `outcome=hold`
+         *     is money still reserved or already settled from a hold. `outcome=flag`
+         *     is a payment that already completed and only needs a note.
+         */
+        get: operations["listRiskFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/flags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One flag, the rules that fired, and recent history (risk.review) */
+        get: operations["getRiskFlag"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/flags/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a held payment, or clear a flag (risk.review)
+         * @description A hold is completed exactly once: one journal, the reservation marked
+         *     posted. A second release does not post again. A flag whose payment
+         *     already settled only closes the flag.
+         */
+        post: operations["releaseRiskFlag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/flags/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return a held payment, or confirm a flag (risk.review)
+         * @description A hold is refunded: the reservation is released and no journal is
+         *     posted. The customer is not told this was fraud. A flag whose payment
+         *     already settled only records the confirmation.
+         */
+        post: operations["rejectRiskFlag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/adjustments": {
         parameters: {
             query?: never;
@@ -504,7 +588,7 @@ export interface components {
         /** @enum {string} */
         StaffRole: "support" | "compliance" | "finance" | "admin";
         /** @enum {string} */
-        StaffPermission: "users.read" | "kyc.review" | "users.freeze" | "ledger.read" | "reports.read" | "adjustments.draft" | "adjustments.approve" | "staff.manage" | "audit.read";
+        StaffPermission: "users.read" | "kyc.review" | "users.freeze" | "ledger.read" | "reports.read" | "adjustments.draft" | "adjustments.approve" | "staff.manage" | "audit.read" | "risk.review";
         StaffLoginRequest: {
             /**
              * Format: email
@@ -1095,6 +1179,102 @@ export interface components {
             /** @description Every distinct action in the trail, for the filter. */
             actions: string[];
         };
+        RiskRule: {
+            code: string;
+            version: string;
+            outcome: string;
+            detail: string;
+        };
+        RiskCustomer: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            handle: string | null;
+            phone: string;
+        };
+        RiskFlag: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "open" | "cleared" | "confirmed";
+            outcome: string;
+            /** Format: int64 */
+            amount_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+            reference: string | null;
+            /** Format: uuid */
+            transaction_id: string | null;
+            transaction_status: string | null;
+            transaction_kind: string | null;
+            hold_status: string | null;
+            held: boolean;
+            customer: components["schemas"]["RiskCustomer"];
+            rules: components["schemas"]["RiskRule"][];
+        };
+        RiskHistory: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            kind: string;
+            status: string;
+            /** @enum {string} */
+            direction: "in" | "out";
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int64 */
+            fee_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RiskFlagDetail: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "open" | "cleared" | "confirmed";
+            outcome: string;
+            /** Format: int64 */
+            amount_minor: number;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+            reference: string | null;
+            /** Format: uuid */
+            transaction_id: string | null;
+            transaction_status: string | null;
+            transaction_kind: string | null;
+            hold_status: string | null;
+            held: boolean;
+            customer: components["schemas"]["RiskCustomer"];
+            rules: components["schemas"]["RiskRule"][];
+            notes: string | null;
+            resolution: string | null;
+            /** Format: int64 */
+            fee_minor: number;
+            /** Format: int64 */
+            hold_amount_minor: number;
+            transaction_note: string | null;
+            recipient_name: string | null;
+            recipient_handle: string | null;
+            resolver_name: string | null;
+            history: components["schemas"]["RiskHistory"][];
+        };
+        RiskFlagList: {
+            items: components["schemas"]["RiskFlag"][];
+        };
+        RiskResult: {
+            flag: components["schemas"]["RiskFlagDetail"];
+            /** Format: uuid */
+            audit_id: string;
+            /** @enum {string} */
+            effect: "completed" | "refunded" | "noted";
+        };
     };
     responses: {
         /** @description RFC 9457 problem details */
@@ -1612,6 +1792,121 @@ export interface operations {
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+        };
+    };
+    listRiskFlags: {
+        parameters: {
+            query?: {
+                status?: "open" | "cleared" | "confirmed";
+                outcome?: "hold" | "flag";
+                /** @description Name, handle, phone, or transfer reference. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching flags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskFlagList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    getRiskFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flag detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskFlagDetail"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    releaseRiskFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Released and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    rejectRiskFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Rejected and audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     listAdjustments: {

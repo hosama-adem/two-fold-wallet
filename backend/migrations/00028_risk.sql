@@ -90,6 +90,9 @@ CREATE INDEX risk_flags_user_idx
 -- +goose Down
 DROP TABLE IF EXISTS risk_flags;
 DROP TABLE IF EXISTS risk_decisions;
+-- Earlier tests, and any real review, leave kind = 'risk' rows behind.
+-- The withdrawal-only check cannot be restored while those rows exist.
+DELETE FROM wallet_holds WHERE kind = 'risk';
 DROP INDEX IF EXISTS wallet_holds_transaction_id_idx;
 ALTER TABLE wallet_holds DROP COLUMN IF EXISTS transaction_id;
 ALTER TABLE wallet_holds DROP CONSTRAINT IF EXISTS wallet_holds_kind_known;

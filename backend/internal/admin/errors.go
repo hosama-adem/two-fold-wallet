@@ -27,6 +27,8 @@ const (
 	CodeSelfApproval       = "self_approval"
 	CodeAdjustmentDecided  = "adjustment_already_decided"
 	CodeAdjustmentOverdraw = "adjustment_overdraw"
+	CodeRiskDecided        = "risk_already_decided"
+	CodeRiskSettled        = "risk_already_settled"
 )
 
 // ErrAdminExists stops the bootstrap command once an admin is already active.
@@ -105,6 +107,16 @@ func selfApproval() *httpx.Error {
 func adjustmentDecided(status string) *httpx.Error {
 	return httpx.New(http.StatusConflict, CodeAdjustmentDecided, "Conflict",
 		fmt.Sprintf("This adjustment was already %s. Refresh the queue.", status))
+}
+
+func riskAlreadyDecided() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeRiskDecided, "Conflict",
+		"This flag was already decided. Refresh the queue.")
+}
+
+func riskAlreadySettled() *httpx.Error {
+	return httpx.New(http.StatusConflict, CodeRiskSettled, "Conflict",
+		"This payment was already settled. Refresh the queue.")
 }
 
 func adjustmentOverdraw() *httpx.Error {

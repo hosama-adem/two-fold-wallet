@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { homeKeys } from "@/hooks/use-home-data";
+import { REVIEW_SENTENCE } from "@/lib/activity/review-copy";
 import { ApiError, type Problem } from "@/lib/api/problem";
 import {
   MERCHANT_CATEGORIES,
@@ -205,18 +206,31 @@ export function MerchantPayFlow() {
 
   if (step === "done" && result) {
     const safe = /^TF-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(result.transaction.reference);
+    const review = result.transaction.status === "needs_review";
     return (
       <section className="animate-fade-up space-y-4" aria-labelledby="pay-title">
-        <p className="text-caption font-semibold uppercase tracking-[0.14em] text-highland">Paid</p>
+        <p
+          className={
+            review
+              ? "text-caption font-semibold text-warning"
+              : "text-caption font-semibold uppercase tracking-[0.14em] text-highland"
+          }
+        >
+          {review ? "Needs a quick review" : "Paid"}
+        </p>
         <h1 id="pay-title" tabIndex={-1} className="font-display text-title text-ink outline-none">
-          {result.merchant.display_name} has it
+          {review ? "Held" : `${result.merchant.display_name} has it`}
         </h1>
         <MoneyText
           minor={result.transaction.amount_minor}
           currency={result.transaction.currency}
           className="text-amount-lg text-highland"
         />
-        <p className="text-body text-ink-muted">No fee for you. A second tap will not charge again.</p>
+        <p className="max-w-sm text-body text-ink-muted">
+          {review
+            ? `${REVIEW_SENTENCE} The amount stays reserved until we finish it or put it back.`
+            : "No fee for you. A second tap will not charge again."}
+        </p>
         {safe ? (
           <Link
             href={`/activity/${encodeURIComponent(result.transaction.reference)}`}

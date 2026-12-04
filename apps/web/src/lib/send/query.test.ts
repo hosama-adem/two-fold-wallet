@@ -17,6 +17,7 @@ describe("send URL state", () => {
       amount: "1250",
       note: "Lunch",
       ref: "",
+      review: false,
     });
   });
 
@@ -55,10 +56,10 @@ describe("send URL state", () => {
     expect(previousStep("recipient")).toBeNull();
     expect(previousStep("done")).toBe("review");
     expect(
-      resolveStep({ step: "pin", q: "@ada", amount: "", note: "", ref: "" }),
+      resolveStep({ step: "pin", q: "@ada", amount: "", note: "", ref: "", review: false }),
     ).toBe("amount");
     expect(
-      resolveStep({ step: "done", q: "", amount: "", note: "", ref: "" }),
+      resolveStep({ step: "done", q: "", amount: "", note: "", ref: "", review: false }),
     ).toBe("recipient");
   });
 });

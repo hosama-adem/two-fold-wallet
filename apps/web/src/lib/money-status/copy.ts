@@ -63,9 +63,9 @@ const CASHOUT: Record<string, StatusCopy> = {
   },
   needs_review: {
     status: "needs_review",
-    title: "Under review",
-    reason: "The payout needs a human check with the provider. Funds stay held.",
-    next: "We will finish this as completed or refunded. Nothing else to do now.",
+    title: "Needs a quick review",
+    reason: "This payment needs a quick review. Funds stay held.",
+    next: "We'll finish this or return the amount. Nothing else to do now.",
     tone: "pending",
   },
   completed: {
@@ -166,8 +166,8 @@ export function cashOutTimeline(status: string): TimelineStep[] {
     rail.state = "current";
   } else if (status === "needs_review") {
     rail.state = "current";
-    rail.label = "Needs review";
-    rail.detail = "Finance is checking with the provider. Funds stay held.";
+    rail.label = "Needs a quick review";
+    rail.detail = "This payment needs a quick review. Funds stay held.";
   } else if (status === "completed") {
     rail.state = "done";
     end.state = "done";

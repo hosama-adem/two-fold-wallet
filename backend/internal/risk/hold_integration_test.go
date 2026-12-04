@@ -3,10 +3,12 @@ package risk_test
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -108,6 +110,112 @@ func TestHoldReservesWithoutPosting(t *testing.T) {
 	}
 	if available <= 0 {
 		t.Fatalf("available=%d — hold should leave some balance", available)
+	}
+}
+
+// TestSettleHeldCompletesOnce is the Day 44 money check: release posts one
+// journal, and a second release posts nothing.
+func TestSettleHeldCompletesOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	pool := testutil.Postgres(t)
+	ctx := context.Background()
+
+	sender := seedUser(t, ctx, pool, "Settle Sender")
+	recipient := seedUser(t, ctx, pool, "Settle Recipient")
+	fund(t, ctx, pool, sender.accountID, 1_000_000)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sessions (id, user_id, family_id, refresh_hash, user_agent, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, 'old-device', now() + interval '30 days', now() - interval '48 hours')
+	`, uuid.Must(uuid.NewV7()), sender.userID, uuid.Must(uuid.NewV7()), "hash-"+uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		send(t, ctx, pool, sender, recipient, 20_000, "old-device")
+	}
+
+	engine := risk.NewService(pool, risk.DefaultConfig()).WithLog(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := transfer.NewService(pool).WithRisk(engine)
+	quote, err := svc.Preview(ctx, transfer.PreviewRequest{
+		SenderUserID: sender.userID, RecipientQuery: recipient.phone,
+		AmountMinor: 250_000, Currency: ledger.CurrencyETB,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := svc.Transfer(ctx, transfer.Request{
+		SenderUserID: sender.userID, RecipientUserID: recipient.userID,
+		AmountMinor: 250_000, Currency: ledger.CurrencyETB,
+		ExpectedFeeMinor: quote.FeeMinor, DeviceFingerprint: "old-device",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var beforeLedger int64
+	if err := pool.QueryRow(ctx, `
+		SELECT ledger_balance_minor FROM wallet_balances WHERE wallet_id = $1
+	`, sender.walletID).Scan(&beforeLedger); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled, err := svc.SettleHeld(ctx, tx, out.Transaction.ID, transfer.SettleComplete)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if settled.Status != "completed" {
+		t.Fatalf("status=%s", settled.Status)
+	}
+
+	again, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.SettleHeld(ctx, again, out.Transaction.ID, transfer.SettleComplete)
+	_ = again.Rollback(ctx)
+	if !errors.Is(err, transfer.ErrHeldSettled) {
+		t.Fatalf("second settle err=%v want ErrHeldSettled", err)
+	}
+
+	var journals int
+	var status, holdStatus string
+	var ledgerBal, held int64
+	if err := pool.QueryRow(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM journal_entries WHERE transaction_id = $1),
+			(SELECT status FROM transactions WHERE id = $1),
+			(SELECT status FROM wallet_holds WHERE transaction_id = $1 AND kind = 'risk'),
+			(SELECT ledger_balance_minor FROM wallet_balances WHERE wallet_id = $2),
+			(SELECT held_minor FROM wallet_balances WHERE wallet_id = $2)
+	`, out.Transaction.ID, sender.walletID).Scan(&journals, &status, &holdStatus, &ledgerBal, &held); err != nil {
+		t.Fatal(err)
+	}
+	if journals != 1 || status != "completed" || holdStatus != "posted" || held != 0 {
+		t.Fatalf("journals=%d status=%s hold=%s held=%d", journals, status, holdStatus, held)
+	}
+	debit := int64(250_000) + quote.FeeMinor
+	if ledgerBal != beforeLedger-debit {
+		t.Fatalf("ledger=%d want %d", ledgerBal, beforeLedger-debit)
+	}
+
+	var reason string
+	if err := pool.QueryRow(ctx, `
+		SELECT reason FROM transaction_events
+		WHERE transaction_id = $1 AND to_status = 'completed'
+	`, out.Transaction.ID).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(reason), "fraud") {
+		t.Fatalf("customer-adjacent reason says fraud: %q", reason)
 	}
 }
 

@@ -166,6 +166,27 @@ describe("consequences", () => {
     const easing = consequences({ kind: "freeze", name: "Almaz", walletId, mode: "debit", currentMode: "full" });
     expect(easing.effects[1]).toBe("Money sent to them starts arriving again.");
   });
+  it("shows the risk queue only to people who can review it", () => {
+    expect(
+      navFor(["users.read", "kyc.review", "users.freeze", "audit.read", "risk.review"]).some((i) => i.href === "/risk"),
+    ).toBe(true);
+    expect(navFor(["ledger.read", "reports.read", "adjustments.draft"]).some((i) => i.href === "/risk")).toBe(false);
+  });
+
+  it("says a release posts once and a return posts nothing", () => {
+    const release = consequences({
+      kind: "release-hold",
+      name: "Hana",
+      amount: "ETB 1,000.00",
+      recipient: "Yonas",
+    });
+    expect(release.confirmLabel).toBe("Release the payment");
+    expect(release.effects.join(" ").toLowerCase()).not.toContain("fraud");
+    const back = consequences({ kind: "return-hold", name: "Hana", amount: "ETB 1,000.00" });
+    expect(back.effects[0]).toMatch(/No journal/);
+    expect(back.effects.join(" ").toLowerCase()).not.toContain("fraud");
+  });
+
   it("says an approval posts a journal and a rejection posts nothing", () => {
     const post = consequences({ kind: "post-adjustment", amount: "ETB 250.00" });
     expect(post.effects[0]).toMatch(/journal is written/);

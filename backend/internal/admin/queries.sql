@@ -687,3 +687,134 @@ LIMIT sqlc.arg(row_limit);
 SELECT DISTINCT action
 FROM audit_logs
 ORDER BY action;
+
+-- name: ListRiskFlags :many
+-- Open flags are oldest first (who waited longest). Resolved flags are newest first.
+SELECT
+    f.id,
+    f.status,
+    f.created_at,
+    f.resolved_at,
+    d.outcome,
+    d.amount_minor,
+    d.currency,
+    d.rules_fired,
+    d.transaction_id,
+    t.reference,
+    t.status AS transaction_status,
+    t.kind AS transaction_kind,
+    COALESCE(hold.status, '') AS hold_status,
+    u.id AS customer_id,
+    u.display_name AS customer_name,
+    u.handle AS customer_handle,
+    u.phone_e164 AS customer_phone
+FROM risk_flags f
+JOIN users u ON u.id = f.user_id
+JOIN risk_decisions d ON d.id = f.decision_id
+LEFT JOIN transactions t ON t.id = d.transaction_id
+LEFT JOIN LATERAL (
+    SELECT h.status
+    FROM wallet_holds h
+    WHERE h.transaction_id = d.transaction_id
+      AND h.kind = 'risk'
+    ORDER BY h.created_at DESC
+    LIMIT 1
+) hold ON true
+WHERE f.status = sqlc.arg(status)
+  AND (sqlc.arg(outcome)::text = '' OR d.outcome = sqlc.arg(outcome))
+  AND (
+        sqlc.arg(term)::text = ''
+        OR u.display_name ILIKE '%' || sqlc.arg(term) || '%' ESCAPE '\'
+        OR COALESCE(u.handle, '') ILIKE '%' || sqlc.arg(term) || '%' ESCAPE '\'
+        OR u.phone_e164 ILIKE '%' || sqlc.arg(term) || '%' ESCAPE '\'
+        OR COALESCE(t.reference, '') ILIKE '%' || sqlc.arg(term) || '%' ESCAPE '\'
+      )
+ORDER BY
+    CASE WHEN sqlc.arg(newest)::bool THEN f.resolved_at END DESC NULLS LAST,
+    CASE WHEN NOT sqlc.arg(newest)::bool THEN f.created_at END ASC,
+    f.id
+LIMIT 80;
+
+-- name: GetRiskFlag :one
+SELECT
+    f.id,
+    f.user_id,
+    f.status,
+    f.notes,
+    f.resolution,
+    f.created_at,
+    f.resolved_at,
+    d.outcome,
+    d.amount_minor,
+    d.currency,
+    d.rules_fired,
+    d.transaction_id,
+    t.reference,
+    t.status AS transaction_status,
+    t.kind AS transaction_kind,
+    t.fee_minor,
+    t.note AS transaction_note,
+    COALESCE(hold.status, '') AS hold_status,
+    COALESCE(hold.amount_minor, 0) AS hold_amount_minor,
+    u.display_name AS customer_name,
+    u.handle AS customer_handle,
+    u.phone_e164 AS customer_phone,
+    ru.display_name AS recipient_name,
+    ru.handle AS recipient_handle,
+    s.display_name AS resolver_name
+FROM risk_flags f
+JOIN users u ON u.id = f.user_id
+JOIN risk_decisions d ON d.id = f.decision_id
+LEFT JOIN transactions t ON t.id = d.transaction_id
+LEFT JOIN users ru ON ru.id = d.recipient_user_id
+LEFT JOIN staff_users s ON s.id = f.resolved_by
+LEFT JOIN LATERAL (
+    SELECT h.status, h.amount_minor
+    FROM wallet_holds h
+    WHERE h.transaction_id = d.transaction_id
+      AND h.kind = 'risk'
+    ORDER BY h.created_at DESC
+    LIMIT 1
+) hold ON true
+WHERE f.id = $1;
+
+-- name: ListRiskHistory :many
+SELECT
+    t.id,
+    t.reference,
+    t.kind,
+    t.status,
+    CASE WHEN fw.user_id = sqlc.arg(user_id) THEN 'out' ELSE 'in' END::text AS direction,
+    t.amount_minor,
+    t.fee_minor,
+    t.currency,
+    t.created_at
+FROM transactions t
+LEFT JOIN wallets fw ON fw.id = t.from_wallet_id
+LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+WHERE fw.user_id = sqlc.arg(user_id)
+   OR tw.user_id = sqlc.arg(user_id)
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT 8;
+
+-- name: LockRiskFlag :one
+SELECT
+    f.id,
+    f.user_id,
+    f.status,
+    d.outcome,
+    d.transaction_id
+FROM risk_flags f
+JOIN risk_decisions d ON d.id = f.decision_id
+WHERE f.id = $1
+FOR UPDATE OF f;
+
+-- name: ResolveRiskFlag :execrows
+UPDATE risk_flags
+SET status = sqlc.arg(status),
+    resolution = sqlc.arg(status),
+    notes = sqlc.arg(notes),
+    resolved_by = sqlc.arg(resolved_by),
+    resolved_at = sqlc.arg(resolved_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'open';

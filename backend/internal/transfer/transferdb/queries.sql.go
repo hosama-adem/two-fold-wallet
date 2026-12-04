@@ -11,6 +11,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const completeNeedsReview = `-- name: CompleteNeedsReview :one
+UPDATE transactions
+SET status = 'completed',
+    completed_at = now()
+WHERE id = $1
+  AND status = 'needs_review'
+RETURNING id, reference, kind, status, initiator_user_id, from_wallet_id, to_wallet_id, amount_minor, fee_minor, currency, note, idempotency_key, created_at, completed_at
+`
+
+func (q *Queries) CompleteNeedsReview(ctx context.Context, id uuid.UUID) (Transaction, error) {
+	row := q.db.QueryRow(ctx, completeNeedsReview, id)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Kind,
+		&i.Status,
+		&i.InitiatorUserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.AmountMinor,
+		&i.FeeMinor,
+		&i.Currency,
+		&i.Note,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const completeTransaction = `-- name: CompleteTransaction :one
 UPDATE transactions
 SET status = 'completed',
@@ -39,6 +70,57 @@ func (q *Queries) CompleteTransaction(ctx context.Context, id uuid.UUID) (Transa
 		&i.CreatedAt,
 		&i.CompletedAt,
 	)
+	return i, err
+}
+
+const failNeedsReview = `-- name: FailNeedsReview :one
+UPDATE transactions
+SET status = 'failed'
+WHERE id = $1
+  AND status = 'needs_review'
+RETURNING id, reference, kind, status, initiator_user_id, from_wallet_id, to_wallet_id, amount_minor, fee_minor, currency, note, idempotency_key, created_at, completed_at
+`
+
+func (q *Queries) FailNeedsReview(ctx context.Context, id uuid.UUID) (Transaction, error) {
+	row := q.db.QueryRow(ctx, failNeedsReview, id)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Kind,
+		&i.Status,
+		&i.InitiatorUserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.AmountMinor,
+		&i.FeeMinor,
+		&i.Currency,
+		&i.Note,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const getPendingRiskHold = `-- name: GetPendingRiskHold :one
+SELECT id, amount_minor, currency
+FROM wallet_holds
+WHERE transaction_id = $1
+  AND kind = 'risk'
+  AND status = 'pending'
+`
+
+type GetPendingRiskHoldRow struct {
+	ID          uuid.UUID `json:"id"`
+	AmountMinor int64     `json:"amount_minor"`
+	Currency    string    `json:"currency"`
+}
+
+func (q *Queries) GetPendingRiskHold(ctx context.Context, transactionID *uuid.UUID) (GetPendingRiskHoldRow, error) {
+	row := q.db.QueryRow(ctx, getPendingRiskHold, transactionID)
+	var i GetPendingRiskHoldRow
+	err := row.Scan(&i.ID, &i.AmountMinor, &i.Currency)
 	return i, err
 }
 
@@ -175,6 +257,35 @@ func (q *Queries) InsertTransactionEvent(ctx context.Context, arg InsertTransact
 		&i.Reason,
 		&i.Actor,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockTransaction = `-- name: LockTransaction :one
+SELECT id, reference, kind, status, initiator_user_id, from_wallet_id, to_wallet_id, amount_minor, fee_minor, currency, note, idempotency_key, created_at, completed_at FROM transactions
+WHERE id = $1
+FOR UPDATE
+`
+
+// Serialises release and refund of one held payment.
+func (q *Queries) LockTransaction(ctx context.Context, id uuid.UUID) (Transaction, error) {
+	row := q.db.QueryRow(ctx, lockTransaction, id)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Kind,
+		&i.Status,
+		&i.InitiatorUserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.AmountMinor,
+		&i.FeeMinor,
+		&i.Currency,
+		&i.Note,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+		&i.CompletedAt,
 	)
 	return i, err
 }
@@ -323,6 +434,30 @@ func (q *Queries) LookupRecipientByPhone(ctx context.Context, phoneE164 string) 
 		&i.PhoneE164,
 	)
 	return i, err
+}
+
+const markRiskHold = `-- name: MarkRiskHold :execrows
+UPDATE wallet_holds
+SET status = $1,
+    released_at = now()
+WHERE id = $2
+  AND kind = 'risk'
+  AND status = 'pending'
+`
+
+type MarkRiskHoldParams struct {
+	Status string    `json:"status"`
+	ID     uuid.UUID `json:"id"`
+}
+
+// posted consumes the reservation (the journal now holds the money).
+// released gives it back. The pending predicate makes a second call a no-op.
+func (q *Queries) MarkRiskHold(ctx context.Context, arg MarkRiskHoldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRiskHold, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markTransactionNeedsReview = `-- name: MarkTransactionNeedsReview :one

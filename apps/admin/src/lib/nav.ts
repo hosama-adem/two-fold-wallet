@@ -1,6 +1,6 @@
 import type { StaffPermission } from "@/lib/roles";
 
-export type NavIcon = "overview" | "users" | "kyc" | "ledger" | "reports" | "adjustments" | "staff" | "audit";
+export type NavIcon = "overview" | "users" | "kyc" | "ledger" | "reports" | "adjustments" | "staff" | "audit" | "risk";
 
 export type NavItem = {
   label: string;
@@ -16,6 +16,7 @@ export const NAV: readonly NavItem[] = [
   { label: "Overview", href: "/", icon: "overview", permission: null, status: "ready" },
   { label: "Customers", href: "/customers", icon: "users", permission: "users.read", status: "ready" },
   { label: "KYC review", href: "/kyc", icon: "kyc", permission: "kyc.review", status: "ready" },
+  { label: "Risk queue", href: "/risk", icon: "risk", permission: "risk.review", status: "ready" },
   { label: "Transactions", href: "/transactions", icon: "ledger", permission: "ledger.read", status: "ready" },
   { label: "Integrity", href: "/integrity", icon: "reports", permission: "reports.read", status: "ready" },
   {

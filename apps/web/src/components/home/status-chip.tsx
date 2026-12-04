@@ -1,3 +1,4 @@
+import { REVIEW_SENTENCE } from "@/lib/activity/review-copy";
 import { cn } from "@/lib/utils";
 
 type StatusTone = "pending" | "failed" | "completed" | "neutral";
@@ -38,6 +39,19 @@ export function StatusChip({ status, className }: { status: string; className?: 
   const tone = toneFor(status);
   if (tone === "completed") {
     return null;
+  }
+  if (status === "needs_review") {
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[0.6875rem] font-semibold",
+          TONE_CLASS.pending,
+          className,
+        )}
+      >
+        {REVIEW_SENTENCE.replace(/\.$/, "")}
+      </span>
+    );
   }
 
   return (

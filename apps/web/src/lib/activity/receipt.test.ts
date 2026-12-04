@@ -39,6 +39,13 @@ describe("receipt timeline", () => {
     const steps = receiptTimeline(receipt({ status: "processing" }));
     expect(steps[1]!.state).toBe("current");
   });
+
+  it("tells the customer a held payment needs a quick review", () => {
+    const steps = receiptTimeline(receipt({ status: "needs_review", kind: "p2p" }));
+    const text = `${steps[1]!.label} ${steps[1]!.detail} ${receiptShareText(receipt({ status: "needs_review", kind: "p2p" }))}`;
+    expect(text).toContain("needs a quick review");
+    expect(text.toLowerCase()).not.toContain("fraud");
+  });
 });
 
 describe("receipt share text", () => {
