@@ -469,3 +469,221 @@ LIMIT $1;
 -- name: GetIntegrityReport :one
 SELECT * FROM integrity_reports
 WHERE id = $1;
+
+-- name: InsertAdjustment :one
+INSERT INTO adjustments (
+    id,
+    status,
+    reason,
+    evidence_url,
+    currency,
+    amount_minor,
+    lines,
+    created_by,
+    created_at
+) VALUES (
+    $1, 'pending', $2, $3, $4, $5, $6, $7, $8
+)
+RETURNING *;
+
+-- name: LockAdjustment :one
+SELECT * FROM adjustments
+WHERE id = $1
+FOR UPDATE;
+
+-- name: ListAdjustments :many
+-- Pending is drafted oldest-first. Decided rows are newest decision first.
+SELECT
+    a.id,
+    a.status,
+    a.reason,
+    a.evidence_url,
+    a.currency,
+    a.amount_minor,
+    a.lines,
+    a.created_by,
+    c.display_name AS creator_name,
+    a.decided_by,
+    d.display_name AS decider_name,
+    a.decision_reason,
+    a.journal_id,
+    a.transaction_id,
+    a.created_at,
+    a.decided_at
+FROM adjustments a
+JOIN staff_users c ON c.id = a.created_by
+LEFT JOIN staff_users d ON d.id = a.decided_by
+WHERE a.status = $1
+ORDER BY
+    CASE WHEN a.status = 'pending' THEN a.created_at END ASC,
+    CASE WHEN a.status <> 'pending' THEN a.decided_at END DESC,
+    a.id
+LIMIT 100;
+
+-- name: GetAdjustmentView :one
+SELECT
+    a.id,
+    a.status,
+    a.reason,
+    a.evidence_url,
+    a.currency,
+    a.amount_minor,
+    a.lines,
+    a.created_by,
+    c.display_name AS creator_name,
+    a.decided_by,
+    d.display_name AS decider_name,
+    a.decision_reason,
+    a.journal_id,
+    a.transaction_id,
+    a.created_at,
+    a.decided_at
+FROM adjustments a
+JOIN staff_users c ON c.id = a.created_by
+LEFT JOIN staff_users d ON d.id = a.decided_by
+WHERE a.id = $1;
+
+-- name: MarkAdjustmentApproved :one
+UPDATE adjustments
+SET status = 'approved',
+    decided_by = sqlc.arg(decided_by),
+    decision_reason = sqlc.arg(decision_reason),
+    journal_id = sqlc.arg(journal_id),
+    transaction_id = sqlc.arg(transaction_id),
+    decided_at = sqlc.arg(decided_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'pending'
+  AND created_by <> sqlc.arg(decided_by)
+RETURNING *;
+
+-- name: MarkAdjustmentRejected :one
+UPDATE adjustments
+SET status = 'rejected',
+    decided_by = sqlc.arg(decided_by),
+    decision_reason = sqlc.arg(decision_reason),
+    decided_at = sqlc.arg(decided_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'pending'
+  AND created_by <> sqlc.arg(decided_by)
+RETURNING *;
+
+-- name: SearchLedgerAccounts :many
+-- An empty term lists platform accounts only. A term searches codes and names.
+-- Wildcards in the term arrive escaped.
+SELECT
+    a.id,
+    a.code,
+    a.type,
+    a.currency,
+    a.owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM accounts a
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE (
+        sqlc.arg(term)::text = ''
+        OR a.code ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR u.display_name ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR m.display_name ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR a.id = sqlc.narg(id)::uuid
+    )
+  AND (
+        sqlc.arg(term)::text <> ''
+        OR a.owner_user_id IS NULL
+    )
+ORDER BY (a.owner_user_id IS NOT NULL), a.code
+LIMIT 20;
+
+-- name: GetLedgerAccounts :many
+SELECT
+    a.id,
+    a.code,
+    a.type,
+    a.currency,
+    a.owner_user_id,
+    u.display_name AS owner_name,
+    m.display_name AS merchant_name
+FROM accounts a
+LEFT JOIN users u ON u.id = a.owner_user_id
+LEFT JOIN merchants m ON m.user_id = a.owner_user_id
+WHERE a.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: InsertAdjustmentTransaction :one
+INSERT INTO transactions (
+    id,
+    reference,
+    kind,
+    status,
+    amount_minor,
+    fee_minor,
+    currency,
+    note,
+    created_at
+) VALUES (
+    $1, $2, 'adjustment', 'pending', $3, 0, $4, $5, $6
+)
+RETURNING id;
+
+-- name: CompleteAdjustmentTransaction :execrows
+UPDATE transactions
+SET status = 'completed',
+    completed_at = $2
+WHERE id = $1
+  AND status = 'pending';
+
+-- name: InsertAdjustmentEvent :exec
+INSERT INTO transaction_events (
+    id,
+    transaction_id,
+    from_status,
+    to_status,
+    reason,
+    actor,
+    created_at
+) VALUES (
+    $1, $2, 'pending', 'completed', $3, 'staff', $4
+);
+
+-- name: ListAuditLogs :many
+SELECT
+    a.id,
+    a.actor_kind,
+    a.actor_user_id,
+    a.actor_staff_id,
+    a.action,
+    a.target_type,
+    a.target_id,
+    a.summary,
+    a.request_id,
+    a.created_at,
+    s.display_name AS staff_name,
+    s.role AS staff_role,
+    u.display_name AS user_name
+FROM audit_logs a
+LEFT JOIN staff_users s ON s.id = a.actor_staff_id
+LEFT JOIN users u ON u.id = a.actor_user_id
+WHERE (sqlc.arg(action)::text = '' OR a.action = sqlc.arg(action))
+  AND (sqlc.arg(actor_kind)::text = '' OR a.actor_kind = sqlc.arg(actor_kind))
+  AND (sqlc.arg(target_type)::text = '' OR a.target_type = sqlc.arg(target_type))
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.created_at >= sqlc.narg(from_at))
+  AND (sqlc.narg(until_at)::timestamptz IS NULL OR a.created_at < sqlc.narg(until_at))
+  AND (
+        sqlc.arg(term)::text = ''
+        OR a.action ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR coalesce(s.display_name, '') ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR coalesce(u.display_name, '') ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR coalesce(a.target_type, '') ILIKE '%' || sqlc.arg(term)::text || '%'
+        OR a.target_id::text = sqlc.arg(term)::text
+      )
+  AND (
+        sqlc.narg(cursor_at)::timestamptz IS NULL
+        OR (a.created_at, a.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid)
+      )
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListAuditActions :many
+SELECT DISTINCT action
+FROM audit_logs
+ORDER BY action;

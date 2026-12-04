@@ -24,6 +24,23 @@ type Account struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
+type Adjustment struct {
+	ID             uuid.UUID       `json:"id"`
+	Status         string          `json:"status"`
+	Reason         string          `json:"reason"`
+	EvidenceUrl    *string         `json:"evidence_url"`
+	Currency       string          `json:"currency"`
+	AmountMinor    int64           `json:"amount_minor"`
+	Lines          json.RawMessage `json:"lines"`
+	CreatedBy      uuid.UUID       `json:"created_by"`
+	DecidedBy      *uuid.UUID      `json:"decided_by"`
+	DecisionReason *string         `json:"decision_reason"`
+	JournalID      *uuid.UUID      `json:"journal_id"`
+	TransactionID  *uuid.UUID      `json:"transaction_id"`
+	CreatedAt      time.Time       `json:"created_at"`
+	DecidedAt      *time.Time      `json:"decided_at"`
+}
+
 type AuditLog struct {
 	ID           uuid.UUID       `json:"id"`
 	ActorUserID  *uuid.UUID      `json:"actor_user_id"`

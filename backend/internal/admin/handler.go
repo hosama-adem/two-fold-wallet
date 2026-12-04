@@ -66,6 +66,16 @@ func (h *Handler) Mount(e *gin.Engine) {
 
 	staff.GET("/integrity", RequirePermission(PermReportsRead), h.IntegrityOverview)
 	staff.POST("/integrity/checks", RequirePermission(PermReportsRead), h.RunCheck)
+
+	draftOrApprove := RequireAnyPermission(PermAdjustmentsDraft, PermAdjustmentsApprove)
+	staff.GET("/adjustments", draftOrApprove, h.ListAdjustments)
+	staff.POST("/adjustments", RequirePermission(PermAdjustmentsDraft), h.CreateAdjustment)
+	staff.GET("/adjustments/:id", draftOrApprove, h.GetAdjustment)
+	staff.POST("/adjustments/:id/approve", RequirePermission(PermAdjustmentsApprove), h.ApproveAdjustment)
+	staff.POST("/adjustments/:id/reject", RequirePermission(PermAdjustmentsApprove), h.RejectAdjustment)
+	staff.GET("/accounts", RequirePermission(PermAdjustmentsDraft), h.SearchAccounts)
+
+	staff.GET("/audit-logs", RequirePermission(PermAuditRead), h.ListAuditLogs)
 }
 
 // RequireStaff admits a valid console access token for an active, enrolled
@@ -97,6 +107,22 @@ func RequirePermission(p Permission) gin.HandlerFunc {
 			return
 		}
 		c.Next()
+	}
+}
+
+// RequireAnyPermission lets a request through when the role holds one of ps.
+func RequireAnyPermission(ps ...Permission) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		principal, ok := PrincipalFromContext(c)
+		if ok {
+			for _, p := range ps {
+				if principal.Role.Can(p) {
+					c.Next()
+					return
+				}
+			}
+		}
+		httpx.WriteError(c, forbidden())
 	}
 }
 
@@ -354,6 +380,103 @@ func (h *Handler) RunCheck(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// ListAdjustments handles GET /admin/v1/adjustments?status=.
+func (h *Handler) ListAdjustments(c *gin.Context) {
+	items, err := h.svc.ListAdjustments(c.Request.Context(), c.Query("status"))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// CreateAdjustment handles POST /admin/v1/adjustments.
+func (h *Handler) CreateAdjustment(c *gin.Context) {
+	var in AdjustmentDraft
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	out, err := h.svc.CreateAdjustment(c.Request.Context(), p, in, meta(c))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, out)
+}
+
+// GetAdjustment handles GET /admin/v1/adjustments/:id.
+func (h *Handler) GetAdjustment(c *gin.Context) {
+	id, ok := pathID(c, adjustmentNotFound())
+	if !ok {
+		return
+	}
+	out, err := h.svc.GetAdjustment(c.Request.Context(), id)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// ApproveAdjustment handles POST /admin/v1/adjustments/:id/approve.
+func (h *Handler) ApproveAdjustment(c *gin.Context) { h.decideAdjustment(c, true) }
+
+// RejectAdjustment handles POST /admin/v1/adjustments/:id/reject.
+func (h *Handler) RejectAdjustment(c *gin.Context) { h.decideAdjustment(c, false) }
+
+func (h *Handler) decideAdjustment(c *gin.Context, approve bool) {
+	id, ok := pathID(c, adjustmentNotFound())
+	if !ok {
+		return
+	}
+	var in ReasonInput
+	if err := httpx.BindJSON(c, &in); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	p, _ := PrincipalFromContext(c)
+	var (
+		out AdjustmentResult
+		err error
+	)
+	if approve {
+		out, err = h.svc.ApproveAdjustment(c.Request.Context(), p, id, in, meta(c))
+	} else {
+		out, err = h.svc.RejectAdjustment(c.Request.Context(), p, id, in, meta(c))
+	}
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// SearchAccounts handles GET /admin/v1/accounts?q=.
+func (h *Handler) SearchAccounts(c *gin.Context) {
+	items, err := h.svc.SearchAccounts(c.Request.Context(), c.Query("q"))
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// ListAuditLogs handles GET /admin/v1/audit-logs.
+func (h *Handler) ListAuditLogs(c *gin.Context) {
+	page, err := h.svc.ListAuditLogs(c.Request.Context(), AuditFilter{
+		Q: c.Query("q"), Action: c.Query("action"), ActorKind: c.Query("actor_kind"),
+		TargetType: c.Query("target_type"), From: c.Query("from"), To: c.Query("to"),
+		Cursor: c.Query("cursor"),
+	})
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
 }
 
 // pathID reads the :id segment. A malformed id names nothing, so it is a 404.

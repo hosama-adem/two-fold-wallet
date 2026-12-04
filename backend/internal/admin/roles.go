@@ -16,13 +16,15 @@ const (
 type Permission string
 
 const (
-	PermUsersRead   Permission = "users.read"
-	PermKYCReview   Permission = "kyc.review"
-	PermUsersFreeze Permission = "users.freeze"
-	PermLedgerRead  Permission = "ledger.read"
-	PermReportsRead Permission = "reports.read"
-	PermStaffManage Permission = "staff.manage"
-	PermAuditRead   Permission = "audit.read"
+	PermUsersRead          Permission = "users.read"
+	PermKYCReview          Permission = "kyc.review"
+	PermUsersFreeze        Permission = "users.freeze"
+	PermLedgerRead         Permission = "ledger.read"
+	PermReportsRead        Permission = "reports.read"
+	PermAdjustmentsDraft   Permission = "adjustments.draft"
+	PermAdjustmentsApprove Permission = "adjustments.approve"
+	PermStaffManage        Permission = "staff.manage"
+	PermAuditRead          Permission = "audit.read"
 )
 
 // rolePermissions is the whole access policy. Admin manages staff and reads
@@ -30,7 +32,7 @@ const (
 var rolePermissions = map[Role][]Permission{
 	RoleSupport:    {PermUsersRead},
 	RoleCompliance: {PermUsersRead, PermKYCReview, PermUsersFreeze, PermAuditRead},
-	RoleFinance:    {PermLedgerRead, PermReportsRead},
+	RoleFinance:    {PermLedgerRead, PermReportsRead, PermAdjustmentsDraft, PermAdjustmentsApprove},
 	RoleAdmin:      {PermUsersRead, PermStaffManage, PermAuditRead},
 }
 
