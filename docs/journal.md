@@ -132,3 +132,13 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: a journal is two columns. The page that proves the books balance has to add the lines itself — `debits − credits = 0` from what is on screen — and refuse to trust a boolean the server sent along. The API still ships `totals` and `balanced` so a second client can check without redoing the sum; the console treats a disagreement as an alarm, not a preference.
 - Surprised: platform clearing accounts are posted without a row lock (so P2P does not serialise on telebirr clearing), which means their `balance_after_minor` is not trustworthy. The explorer hides that number for every platform account and only shows the wallet after for customer liabilities — otherwise finance would read a running balance that never really ran.
+
+## feat(admin): maker-checker adjustments and the audit log viewer
+
+- Learned: four eyes is a person, and the database has to agree. `created_by <> decided_by` rejects the UPDATE even if the service is skipped, and an `approved` row is illegal unless `journal_id` and `transaction_id` are set — so "approved" means `ledger.Post` ran. The draft stores lines. It never writes `accounts.balance_minor`. Approval is the only moment a balanced `adjustment` journal exists, in the same transaction as the audit row.
+- Surprised: both permissions can sit on the finance role. Segregation of duties here is two people, not two job titles — a finance officer may approve every draft except the one they wrote, and the queue says so on their own card. The balance check happens twice: the row will not store an unbalanced draft, and `NewJournal` checks again before `Post`. A draft is not money until that post.
+
+## Week 6 review — requests, QR, and the staff console
+
+- Demo: a customer asks for money and pays a signed shop QR; staff sign in with TOTP, review KYC, freeze a wallet, and open a journal whose debits and credits sum to zero on the page. Then one finance officer drafts an adjustment and a second posts it. The first is refused with `self_approval`, and the books only move on the second.
+- Journal: M6 closes the console's money controls. Week 7 starts the risk engine. Held-payment review stays a later queue.
