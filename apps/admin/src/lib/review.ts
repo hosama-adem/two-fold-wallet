@@ -16,7 +16,11 @@ export type Decision =
   | { kind: "freeze"; name: string; walletId: string; mode: "debit" | "full"; currentMode: FreezeMode }
   | { kind: "unfreeze"; name: string; walletId: string; currentMode: FreezeMode }
   | { kind: "post-adjustment"; amount: string }
-  | { kind: "reject-adjustment"; amount: string };
+  | { kind: "reject-adjustment"; amount: string }
+  | { kind: "release-hold"; name: string; amount: string; recipient: string }
+  | { kind: "return-hold"; name: string; amount: string }
+  | { kind: "clear-flag"; name: string }
+  | { kind: "confirm-flag"; name: string };
 
 export type Consequences = {
   title: string;
@@ -123,6 +127,48 @@ export function consequences(d: Decision): Consequences {
         confirmLabel: "Reject adjustment",
         tone: "stop",
       };
+    case "release-hold":
+      return {
+        title: `Release ${d.amount} to ${d.recipient}`,
+        effects: [
+          `The reserved amount is posted once. ${d.recipient} receives it, and ${d.name}'s available balance stays where the hold left it.`,
+          "A second release does nothing. The payment cannot complete twice.",
+          `${d.name} is not told this was reviewed for anything other than a quick check.`,
+        ],
+        confirmLabel: "Release the payment",
+        tone: "go",
+      };
+    case "return-hold":
+      return {
+        title: `Return ${d.amount} to ${d.name}`,
+        effects: [
+          "No journal is posted. The reservation goes back to available balance.",
+          "The payment is marked failed, and the amount is back on their available balance.",
+          `${d.name} is never told this was anything other than a payment that did not finish.`,
+        ],
+        confirmLabel: "Return the money",
+        tone: "stop",
+      };
+    case "clear-flag":
+      return {
+        title: `Clear the flag on ${d.name}`,
+        effects: [
+          "The payment already settled. Clearing the flag does not move money.",
+          "The flag closes as cleared, with your note.",
+        ],
+        confirmLabel: "Clear the flag",
+        tone: "go",
+      };
+    case "confirm-flag":
+      return {
+        title: `Confirm the flag on ${d.name}`,
+        effects: [
+          "The payment already settled. Confirming the flag does not move money and does not freeze the account.",
+          "The flag closes as confirmed, with your note.",
+        ],
+        confirmLabel: "Confirm the flag",
+        tone: "stop",
+      };
   }
 }
 
@@ -137,4 +183,6 @@ export const ACTION_LABEL: Record<string, string> = {
   "kyc.rejected": "Rejected KYC",
   "wallet.frozen": "Froze wallet",
   "wallet.unfrozen": "Unfroze wallet",
+  "risk.released": "Released a held payment",
+  "risk.rejected": "Returned a held payment",
 };

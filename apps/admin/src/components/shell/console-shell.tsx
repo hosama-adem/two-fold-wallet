@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   ScrollText,
+  ShieldAlert,
   Stamp,
   UserCog,
   Users,
@@ -36,6 +37,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   adjustments: Stamp,
   staff: UserCog,
   audit: ScrollText,
+  risk: ShieldAlert,
 };
 
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
