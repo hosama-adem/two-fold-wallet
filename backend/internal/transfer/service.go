@@ -21,6 +21,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/limit"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/risk"
 	"github.com/hosama-adem/twofold/backend/internal/transfer/transferdb"
 	"github.com/hosama-adem/twofold/backend/internal/wallet"
@@ -449,6 +450,7 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 			return Result{}, err
 		}
 		if decision.Outcome == risk.Block {
+			metrics.RecordMoneyMovement(mv.kind, "blocked")
 			return Result{}, risk.ErrBlocked()
 		}
 	}
@@ -508,6 +510,7 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 		if err != nil {
 			return Result{}, err
 		}
+		metrics.RecordMoneyMovement(mv.kind, "held")
 		return Result{Transaction: transactionFrom(held)}, nil
 	}
 
@@ -572,6 +575,7 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 		}
 	}
 
+	metrics.RecordMoneyMovement(mv.kind, "completed")
 	return Result{Transaction: transactionFrom(completed)}, nil
 }
 

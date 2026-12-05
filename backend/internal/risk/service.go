@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/risk/riskdb"
 )
 
@@ -158,6 +159,7 @@ func (s *Service) Evaluate(ctx context.Context, factsTx pgx.Tx, in Input) (Decis
 	if err := tx.Commit(ctx); err != nil {
 		return Decision{}, err
 	}
+	metrics.RecordRiskDecision(string(d.Outcome))
 	return d, nil
 }
 

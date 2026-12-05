@@ -76,6 +76,6 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	d.log.Info("outbox dispatched", "count", len(rows))
+	d.log.InfoContext(ctx, "outbox dispatched", "count", len(rows))
 	return len(rows), nil
 }

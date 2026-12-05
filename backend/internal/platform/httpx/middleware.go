@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/hosama-adem/twofold/backend/internal/platform/ids"
 )
@@ -27,6 +28,7 @@ type middlewareConfig struct {
 	bodyLimit int64
 	timeout   time.Duration
 	log       *slog.Logger
+	userID    func(*gin.Context) (string, bool)
 }
 
 // WithBodyLimit overrides the max request body size.
@@ -44,6 +46,12 @@ func WithLogger(log *slog.Logger) MiddlewareOption {
 	return func(c *middlewareConfig) { c.log = log }
 }
 
+// WithUserID records the authenticated user on the access line when the
+// function returns one. The id is a UUID, never a phone number.
+func WithUserID(fn func(*gin.Context) (string, bool)) MiddlewareOption {
+	return func(c *middlewareConfig) { c.userID = fn }
+}
+
 // Standard returns middleware in the required order:
 // request ID → recover → access log → body limit → timeout.
 func Standard(opts ...MiddlewareOption) []gin.HandlerFunc {
@@ -59,7 +67,7 @@ func Standard(opts ...MiddlewareOption) []gin.HandlerFunc {
 	return []gin.HandlerFunc{
 		RequestID(),
 		Recover(cfg.log),
-		AccessLog(cfg.log),
+		AccessLog(cfg.log, cfg.userID),
 		MaxBodyBytes(cfg.bodyLimit),
 		Timeout(cfg.timeout),
 	}
@@ -91,12 +99,16 @@ func Recover(log *slog.Logger) gin.HandlerFunc {
 		defer func() {
 			if rec := recover(); rec != nil {
 				reqID := RequestIDFromContext(c)
-				log.Error("panic recovered",
+				attrs := []any{
 					"panic", rec,
 					"request_id", reqID,
 					"method", c.Request.Method,
 					"path", c.Request.URL.Path,
-				)
+				}
+				if tid := traceID(c.Request.Context()); tid != "" {
+					attrs = append(attrs, "trace_id", tid)
+				}
+				log.Error("panic recovered", attrs...)
 				WriteError(c, Internal("An unexpected error occurred."))
 			}
 		}()
@@ -104,15 +116,25 @@ func Recover(log *slog.Logger) gin.HandlerFunc {
 	}
 }
 
-// AccessLog logs method, route template, status, duration, and request ID — never bodies.
-func AccessLog(log *slog.Logger) gin.HandlerFunc {
+// AccessLog logs method, route template, status, duration, request id, and
+// trace id — never bodies. user id is included when WithUserID provided one.
+// /metrics is scraped often and is not an access line.
+func AccessLog(log *slog.Logger, userID func(*gin.Context) (string, bool)) gin.HandlerFunc {
 	if log == nil {
 		log = slog.Default()
 	}
 	return func(c *gin.Context) {
+		if c.Request.URL.Path == "/metrics" {
+			c.Next()
+			return
+		}
 		start := time.Now()
 		reqID := RequestIDFromContext(c)
 		reqLog := log.With("request_id", reqID)
+		if tid := traceID(c.Request.Context()); tid != "" {
+			c.Writer.Header().Set("X-Trace-ID", tid)
+			reqLog = reqLog.With("trace_id", tid)
+		}
 		setLogger(c, reqLog)
 
 		c.Next()
@@ -121,14 +143,28 @@ func AccessLog(log *slog.Logger) gin.HandlerFunc {
 		if path == "" {
 			path = c.Request.URL.Path
 		}
-		reqLog.Info("request",
+		attrs := []any{
 			"method", c.Request.Method,
 			"path", path,
 			"status", c.Writer.Status(),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"client_ip", c.ClientIP(),
-		)
+		}
+		if userID != nil {
+			if id, ok := userID(c); ok && id != "" {
+				attrs = append(attrs, "user_id", id)
+			}
+		}
+		reqLog.Info("request", attrs...)
 	}
+}
+
+func traceID(ctx context.Context) string {
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.IsValid() {
+		return ""
+	}
+	return sc.TraceID().String()
 }
 
 // MaxBodyBytes rejects bodies larger than limit with 413 problem+json.

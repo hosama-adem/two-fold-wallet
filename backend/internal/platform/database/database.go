@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
@@ -21,6 +22,9 @@ func NewPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
 	poolCfg.MinConns = cfg.DBMinConns
 	poolCfg.MaxConnLifetime = time.Hour
 	poolCfg.HealthCheckPeriod = 30 * time.Second
+	// SQL spans parent to whatever span is on the context. Statement text is
+	// included; arguments are not, so a phone or token in a bound value stays out.
+	poolCfg.ConnConfig.Tracer = otelpgx.NewTracer()
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {

@@ -33,6 +33,10 @@ case "$cmd" in
     [[ -f "$ROOT/.env" ]] || { echo "missing .env — copy .env.example to .env"; exit 1; }
     cd "$BACKEND" && go run ./cmd/api
     ;;
+  worker)
+    [[ -f "$ROOT/.env" ]] || { echo "missing .env — copy .env.example to .env"; exit 1; }
+    cd "$BACKEND" && go run ./cmd/worker
+    ;;
   simulator)
     [[ -f "$ROOT/.env" ]] || { echo "missing .env — copy .env.example to .env"; exit 1; }
     cd "$BACKEND" && go run ./cmd/simulator
@@ -75,6 +79,15 @@ case "$cmd" in
   generate)
     cd "$BACKEND" && sqlc generate
     ;;
+  observe-up)
+    docker compose -f "$ROOT/docker-compose.observability.yml" up -d
+    echo "Grafana    http://localhost:3001  (anonymous admin, or admin / twofold)"
+    echo "Prometheus http://localhost:9090"
+    echo "Traces     set OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 and restart the API and worker"
+    ;;
+  observe-down)
+    docker compose -f "$ROOT/docker-compose.observability.yml" down
+    ;;
   seed)
     if [[ "${APP_ENV:-}" == "production" ]]; then
       echo "refusing to seed production"
@@ -83,7 +96,7 @@ case "$cmd" in
     cd "$BACKEND" && go run ./cmd/seed
     ;;
   *)
-    echo "usage: ./dev.sh {up|down|run|build|test|test-concurrency|vet|lint|health|ready|migrate-up|migrate-down|migrate-new|generate|seed}"
+    echo "usage: ./dev.sh {up|down|run|worker|build|test|test-concurrency|vet|lint|health|ready|migrate-up|migrate-down|migrate-new|generate|seed|observe-up|observe-down}"
     exit 1
     ;;
 esac

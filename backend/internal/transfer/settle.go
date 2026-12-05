@@ -11,6 +11,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/ledger"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/transfer/transferdb"
 )
 
@@ -146,6 +147,11 @@ func (s *Service) SettleHeld(ctx context.Context, tx pgx.Tx, transactionID uuid.
 			return Transaction{}, err
 		}
 	}
+	outcome := "refunded"
+	if effect == SettleComplete {
+		outcome = "completed"
+	}
+	metrics.RecordMoneyMovement(row.Kind, outcome)
 	return transactionFrom(settled), nil
 }
 

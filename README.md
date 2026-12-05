@@ -79,6 +79,26 @@ curl -s localhost:8080/ready
 
 Useful targets: `migrate-down`, `migrate-new <name>`, `generate` (sqlc), `test`, `test-concurrency`, `seed`.
 
+### Observability
+
+Is it healthy, and why was that slow? RED metrics, money counters, and traces across the API, Postgres, and River.
+
+```bash
+./dev.sh observe-up
+# uncomment OTEL_EXPORTER_OTLP_ENDPOINT in .env, then:
+./dev.sh run          # /metrics on :8080
+./dev.sh worker       # /metrics on :9092
+```
+
+| Surface | Where |
+|---|---|
+| Dashboard | http://localhost:3001 (Grafana, anonymous admin) |
+| Metrics | http://localhost:9090 |
+| Traces | Grafana → Explore → Tempo, or click a latency exemplar |
+| Runbooks | [`docs/runbooks/`](docs/runbooks/) — drift, outbox lag, provider down |
+
+The API stamps `trace_id` on the access log and echoes `X-Trace-ID`. Outbox rows carry that trace until the worker continues it on the deliver job, then strips it before the notification is stored. Drift must stay 0. Local sampling is always-on; a ratio sampler is a production decision, not this compose file.
+
 Customer web (`apps/web`):
 
 ```bash

@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed admin
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed admin observe-up observe-down
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -69,6 +69,15 @@ generate: ## Regenerate sqlc code (requires sqlc CLI on PATH)
 seed: ## Dev-only: open the sample ETB wallet and fund it with a journal
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
 	cd $(BACKEND) && go run ./cmd/seed
+
+observe-up: ## Prometheus, Grafana (http://localhost:3001), and Tempo
+	docker compose -f docker-compose.observability.yml up -d
+	@echo "Grafana    http://localhost:3001  (anonymous admin, or admin / twofold)"
+	@echo "Prometheus http://localhost:9090"
+	@echo "Traces     set OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 and restart the API and worker"
+
+observe-down: ## Stop the observability stack (keeps its volumes)
+	docker compose -f docker-compose.observability.yml down
 
 admin: ## Create the first console admin: make admin EMAIL=ops@twofold.et NAME="Ops Lead"
 	@test -n "$(EMAIL)" && test -n "$(NAME)" || (echo "usage: make admin EMAIL=... NAME=..." && exit 1)
