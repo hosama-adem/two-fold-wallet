@@ -100,10 +100,19 @@ func (r *DriftRunner) Run(ctx context.Context) (DriftResult, error) {
 	}
 
 	driftAccounts := 0
+	globalImbalance := false
 	for _, m := range mismatches {
-		if m.Type == MismatchBalanceCache {
+		switch m.Type {
+		case MismatchBalanceCache:
 			driftAccounts++
+		case MismatchGlobalBalance:
+			globalImbalance = true
 		}
+	}
+	// A journal that does not balance is drift even when no cache row is wrong.
+	// The gauge must leave 0 so the alert fires.
+	if globalImbalance {
+		driftAccounts++
 	}
 	metrics.SetLedgerDriftAccounts(int64(driftAccounts))
 
@@ -115,7 +124,7 @@ func (r *DriftRunner) Run(ctx context.Context) (DriftResult, error) {
 		Mismatches:      mismatches,
 	}
 	if status == StatusMismatch {
-		log.Error("ledger drift detected",
+		log.ErrorContext(ctx, "ledger drift detected",
 			"report_id", report.ID,
 			"accounts_checked", len(rows),
 			"drift_accounts", driftAccounts,
@@ -123,7 +132,7 @@ func (r *DriftRunner) Run(ctx context.Context) (DriftResult, error) {
 			"metric", metrics.LedgerDriftAccounts,
 		)
 	} else {
-		log.Info("ledger drift check ok",
+		log.InfoContext(ctx, "ledger drift check ok",
 			"report_id", report.ID,
 			"accounts_checked", len(rows),
 		)

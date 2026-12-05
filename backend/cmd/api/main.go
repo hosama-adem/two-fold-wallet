@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/admin"
+	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
@@ -26,7 +26,9 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
 	"github.com/hosama-adem/twofold/backend/internal/platform/database"
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpserver"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/platform/ratelimit"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 	"github.com/hosama-adem/twofold/backend/internal/provider"
 	"github.com/hosama-adem/twofold/backend/internal/risk"
 	"github.com/hosama-adem/twofold/backend/internal/session"
@@ -40,7 +42,8 @@ func main() {
 }
 
 func run() int {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := telemetry.WrapLogger(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	slog.SetDefault(log)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -57,12 +60,24 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	stopTraces := telemetry.Start(ctx, telemetry.Options{
+		ServiceName: telemetry.ServiceAPI,
+		Endpoint:    cfg.OTLPEndpoint,
+		Log:         log,
+	})
+	defer func() {
+		if err := stopTraces(context.Background()); err != nil {
+			log.Error("telemetry shutdown", "error", err)
+		}
+	}()
+
 	pool, err := database.NewPool(ctx, cfg)
 	if err != nil {
 		log.Error("database", "error", err)
 		return 1
 	}
 	defer pool.Close()
+	metrics.RegisterCollectors(pool)
 
 	users := user.NewRepository(pool)
 	sessions := session.NewRepository(pool)

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hosama-adem/twofold/backend/internal/outbox/outboxdb"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 )
 
 // Well-known topics. Day 26 maps these to notification templates.
@@ -44,6 +45,9 @@ func (w *Writer) Write(ctx context.Context, tx pgx.Tx, topic string, payload any
 	if raw == nil {
 		raw = []byte("{}")
 	}
+	// Keep the caller's trace on the row. The publisher strips it before the
+	// payload is handed to a notification.
+	raw = telemetry.Attach(ctx, raw)
 	id, err := uuid.NewV7()
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("outbox: id: %w", err)

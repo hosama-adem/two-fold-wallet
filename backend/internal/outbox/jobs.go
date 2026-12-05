@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/hosama-adem/twofold/backend/internal/idempotency/idempotencydb"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 )
 
 var errPublisherUnbound = errors.New("outbox: river publisher not bound")
@@ -67,6 +68,7 @@ func (p *RiverPublisher) PublishOutbox(ctx context.Context, tx pgx.Tx, eventID u
 	if p == nil || p.client == nil {
 		return errPublisherUnbound
 	}
+	ctx, payload = telemetry.Continue(ctx, payload)
 	_, err := p.client.InsertTx(ctx, tx, DeliverArgs{
 		EventID: eventID,
 		Topic:   topic,
@@ -93,7 +95,7 @@ func (w *DeliverWorker) Work(ctx context.Context, job *river.Job[DeliverArgs]) e
 		log = slog.Default()
 	}
 	if w.Deliverer == nil {
-		log.Info("outbox delivered (no consumer)",
+		log.InfoContext(ctx, "outbox delivered (no consumer)",
 			"event_id", job.Args.EventID,
 			"topic", job.Args.Topic,
 			"job_id", job.ID,
@@ -103,7 +105,7 @@ func (w *DeliverWorker) Work(ctx context.Context, job *river.Job[DeliverArgs]) e
 	if err := w.Deliverer.Deliver(ctx, job.Args.EventID, job.Args.Topic, job.Args.Payload); err != nil {
 		return err
 	}
-	log.Info("outbox delivered",
+	log.InfoContext(ctx, "outbox delivered",
 		"event_id", job.Args.EventID,
 		"topic", job.Args.Topic,
 		"job_id", job.ID,

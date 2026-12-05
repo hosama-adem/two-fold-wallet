@@ -13,6 +13,7 @@ import (
 
 	"github.com/hosama-adem/twofold/backend/internal/notification/notificationdb"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 )
 
 // eventPayload is the JSON shape money paths write into outbox_events.
@@ -56,6 +57,7 @@ func (c *Consumer) Deliver(ctx context.Context, eventID uuid.UUID, topic string,
 	if eventID == uuid.Nil {
 		return fmt.Errorf("notification: event id is required")
 	}
+	payload = telemetry.StripTrace(payload)
 
 	var body eventPayload
 	if len(payload) > 0 {

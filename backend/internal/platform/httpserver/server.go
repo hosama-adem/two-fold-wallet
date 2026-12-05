@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
 	"github.com/hosama-adem/twofold/backend/internal/admin"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
@@ -21,7 +23,9 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
 	"github.com/hosama-adem/twofold/backend/internal/platform/database"
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/platform/openapi"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 	"github.com/hosama-adem/twofold/backend/internal/transfer"
 	"github.com/hosama-adem/twofold/backend/internal/wallet"
 )
@@ -63,13 +67,18 @@ func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, opts Options) 
 	engine := gin.New()
 	// Do not trust X-Forwarded-For / X-Real-IP unless proxies are configured later.
 	_ = engine.SetTrustedProxies(nil)
-	mw := []httpx.MiddlewareOption{httpx.WithLogger(log)}
+	engine.Use(otelgin.Middleware(telemetry.ServiceAPI, otelgin.WithFilter(traceRequest)))
+	mw := []httpx.MiddlewareOption{
+		httpx.WithLogger(log),
+		httpx.WithUserID(userIDForLog),
+	}
 	if opts.RequestTimeout > 0 {
 		mw = append(mw, httpx.WithTimeout(opts.RequestTimeout))
 	}
 	for _, h := range httpx.Standard(mw...) {
 		engine.Use(h)
 	}
+	engine.Use(metrics.HTTP())
 
 	s := &Server{
 		cfg:    cfg,
@@ -97,6 +106,7 @@ func (s *Server) Engine() *gin.Engine {
 }
 
 func (s *Server) routes(opts Options) {
+	s.engine.GET("/metrics", gin.WrapH(metrics.Handler()))
 	s.engine.GET("/health", s.handleHealth)
 	s.engine.GET("/ready", s.handleReady)
 	// Customer API docs are a local development affordance (Day 21). Production
@@ -168,6 +178,23 @@ const docsHTML = `<!DOCTYPE html>
 </body>
 </html>
 `
+
+func traceRequest(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/metrics", "/health", "/ready", "/openapi.yaml", "/docs":
+		return false
+	default:
+		return true
+	}
+}
+
+func userIDForLog(c *gin.Context) (string, bool) {
+	id, ok := auth.UserIDFromContext(c)
+	if !ok || id == uuid.Nil {
+		return "", false
+	}
+	return id.String(), true
+}
 
 func (s *Server) handleHealth(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{

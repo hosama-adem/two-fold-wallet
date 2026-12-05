@@ -10,6 +10,7 @@ import (
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
@@ -19,6 +20,8 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
 	"github.com/hosama-adem/twofold/backend/internal/platform/config"
 	"github.com/hosama-adem/twofold/backend/internal/platform/database"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
+	"github.com/hosama-adem/twofold/backend/internal/platform/telemetry"
 	"github.com/hosama-adem/twofold/backend/internal/provider"
 	"github.com/hosama-adem/twofold/backend/internal/transfer"
 )
@@ -28,7 +31,8 @@ func main() {
 }
 
 func run() int {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := telemetry.WrapLogger(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	slog.SetDefault(log)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -39,12 +43,32 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	stopTraces := telemetry.Start(ctx, telemetry.Options{
+		ServiceName: telemetry.ServiceWorker,
+		Endpoint:    cfg.OTLPEndpoint,
+		Log:         log,
+	})
+	defer func() {
+		if err := stopTraces(context.Background()); err != nil {
+			log.Error("telemetry shutdown", "error", err)
+		}
+	}()
+
 	pool, err := database.NewPool(ctx, cfg)
 	if err != nil {
 		log.Error("database", "error", err)
 		return 1
 	}
 	defer pool.Close()
+	metrics.RegisterCollectors(pool)
+	metricsSrv := metrics.Listen(cfg.MetricsAddr, log)
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := metricsSrv.Shutdown(shutCtx); err != nil {
+			log.Error("metrics shutdown", "error", err)
+		}
+	}()
 
 	if err := outbox.MigrateRiver(ctx, pool); err != nil {
 		log.Error("river migrate", "error", err)
@@ -108,6 +132,7 @@ func run() int {
 		Workers:      workers,
 		PeriodicJobs: periodic,
 		Logger:       log,
+		Middleware:   []rivertype.Middleware{telemetry.NewRiverMiddleware()},
 	})
 	if err != nil {
 		log.Error("river client", "error", err)

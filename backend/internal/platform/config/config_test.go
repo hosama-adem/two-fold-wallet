@@ -64,3 +64,22 @@ func TestLoadOK(t *testing.T) {
 		t.Fatalf("JWTSigningKey not normalized PEM: %q", cfg.JWTSigningKey[:40])
 	}
 }
+
+func TestLoadObservabilityDefaults(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=disable")
+	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
+	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("METRICS_ADDR", ":9092")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OTLPEndpoint != "http://127.0.0.1:4318" {
+		t.Fatalf("OTLPEndpoint = %q", cfg.OTLPEndpoint)
+	}
+	if cfg.MetricsAddr != ":9092" {
+		t.Fatalf("MetricsAddr = %q", cfg.MetricsAddr)
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/ledger"
 	"github.com/hosama-adem/twofold/backend/internal/limit"
 	"github.com/hosama-adem/twofold/backend/internal/outbox"
+	"github.com/hosama-adem/twofold/backend/internal/platform/metrics"
 	"github.com/hosama-adem/twofold/backend/internal/provider"
 )
 
@@ -49,7 +50,8 @@ func (s *Service) HandleWebhook(ctx context.Context, providerPath string, header
 		return WebhookResult{}, errWebhookBadPayload()
 	}
 	if err := s.rail.VerifyWebhook(headers, body); err != nil {
-		s.log.Warn("webhook signature rejected", "provider", path, "error", err)
+		metrics.RecordWebhookVerificationFailure(path)
+		s.log.WarnContext(ctx, "webhook signature rejected", "provider", path, "error", err)
 		return WebhookResult{}, errWebhookUnauthorized()
 	}
 
@@ -261,7 +263,25 @@ func (s *Service) applyStatus(ctx context.Context, in applyInput) (WebhookResult
 	if err := tx.Commit(ctx); err != nil {
 		return WebhookResult{}, err
 	}
+	if outcome, ok := movementOutcome(plan.decision); ok {
+		metrics.RecordMoneyMovement(txn.Kind, outcome)
+	}
 	return WebhookResult{Decision: plan.decision, Status: plan.to}, nil
+}
+
+func movementOutcome(d Decision) (string, bool) {
+	switch d {
+	case decisionCreditWallet, decisionSettlePayout:
+		return "completed", true
+	case decisionMarkFailed:
+		return "failed", true
+	case decisionRefundPayout:
+		return "refunded", true
+	case decisionSuspenseLate:
+		return "suspense", true
+	default:
+		return "", false
+	}
 }
 
 func (s *Service) writeNotifyOutbox(ctx context.Context, tx pgx.Tx, txn fundingdb.Transaction, plan transition) error {

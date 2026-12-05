@@ -14,6 +14,22 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/platform/httpx"
 )
 
+func TestMetrics(t *testing.T) {
+	t.Parallel()
+
+	srv := httpserver.New(config.Config{AppEnv: "test", HTTPAddr: ":0"}, nil, slog.New(slog.NewTextHandler(os.Stderr, nil)), httpserver.Options{})
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	srv.Engine().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "go_goroutines") {
+		t.Fatalf("prometheus body missing go collector:\n%s", rec.Body.String())
+	}
+}
+
 func TestHealth(t *testing.T) {
 	t.Parallel()
 

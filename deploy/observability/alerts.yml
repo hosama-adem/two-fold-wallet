@@ -1,0 +1,47 @@
+groups:
+  - name: twofold
+    rules:
+      - alert: TwofoldLedgerDrift
+        expr: max(twofold_ledger_drift_accounts) > 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Ledger drift is above zero
+          description: At least one account cache disagrees with the journal. Follow docs/runbooks/drift-detected.md. Do not edit balances by hand.
+
+      - alert: TwofoldOutboxLag
+        expr: max(twofold_outbox_lag_seconds) > 60
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: Outbox events are waiting more than a minute
+          description: Follow docs/runbooks/outbox-lag.md.
+
+      - alert: TwofoldJobDeadLetters
+        expr: max(twofold_job_queue_depth{state="discarded"}) > 0
+        for: 1m
+        labels:
+          severity: ticket
+        annotations:
+          summary: A River job was discarded
+          description: Retries are exhausted. Follow docs/runbooks/outbox-lag.md.
+
+      - alert: TwofoldPayoutsStuck
+        expr: max(twofold_payouts_stuck) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: A payout has been pending for more than an hour
+          description: Follow docs/runbooks/provider-down.md.
+
+      - alert: TwofoldWebhookVerificationFailures
+        expr: sum(increase(twofold_webhook_verification_failures_total[10m])) > 5
+        for: 2m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Webhook signature failures are spiking
+          description: Follow docs/runbooks/provider-down.md.
