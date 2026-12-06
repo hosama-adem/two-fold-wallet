@@ -1,6 +1,7 @@
 package risk
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -12,11 +13,11 @@ func TestEvaluateRulesTable(t *testing.T) {
 	newDevice := now.Add(-1 * time.Hour)
 
 	tests := []struct {
-		name    string
-		facts   Facts
-		want    Outcome
-		rule    string // empty when allow; otherwise must be among fired codes
-		absent  string // must not fire
+		name   string
+		facts  Facts
+		want   Outcome
+		rule   string // empty when allow; otherwise must be among fired codes
+		absent string // must not fire
 	}{
 		{
 			name:  "clean payment allows",
@@ -137,6 +138,21 @@ func TestEvaluateRulesTable(t *testing.T) {
 				t.Fatalf("allow must fire nothing, got %v", fired)
 			}
 		})
+	}
+}
+
+func TestQuietAllowEncodesAsEmptyArray(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	out, fired := evaluateRules(DefaultConfig(), Facts{AmountMinor: 100, Now: now})
+	if out != Allow {
+		t.Fatalf("outcome=%s", out)
+	}
+	body, err := json.Marshal(fired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "[]" {
+		t.Fatalf("rules_fired JSON = %s, want [] (null violates risk_decisions_rules_array)", body)
 	}
 }
 
