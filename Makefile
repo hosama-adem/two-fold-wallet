@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed admin observe-up observe-down
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -69,6 +69,19 @@ generate: ## Regenerate sqlc code (requires sqlc CLI on PATH)
 seed: ## Dev-only: open the sample ETB wallet and fund it with a journal
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
 	cd $(BACKEND) && go run ./cmd/seed
+
+seed-load: ## Dev-only: 1,000 funded wallets and a k6 fixture
+	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
+	cd $(BACKEND) && go run ./cmd/seedload -n 1000 -out ../loadtest/fixtures/wallets.json
+
+load-browse: ## k6 browse mix at 200 rps (API must be up, fixture present)
+	k6 run $(ROOT)/loadtest/k6/browse.js
+
+load-storm: ## k6 transfer storm at 500 rps (API must be up, fixture present)
+	k6 run $(ROOT)/loadtest/k6/storm.js
+
+load-drift: ## Drift monitor after a run; exits 1 when any account disagrees
+	cd $(BACKEND) && go run ./cmd/seedload -drift
 
 observe-up: ## Prometheus, Grafana (http://localhost:3001), and Tempo
 	docker compose -f docker-compose.observability.yml up -d
