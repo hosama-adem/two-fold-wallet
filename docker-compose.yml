@@ -7,6 +7,18 @@ services:
       POSTGRES_USER: twofold
       POSTGRES_PASSWORD: twofold
       POSTGRES_DB: twofold
+    # pg_stat_statements has to be preloaded or CREATE EXTENSION fails.
+    # max_connections leaves room for the API pool, the worker, and a load run.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - pg_stat_statements.max=5000
+      - -c
+      - max_connections=200
     ports:
       # 5432 is often taken on this machine by another local Postgres — use 5434.
       - "5434:5432"

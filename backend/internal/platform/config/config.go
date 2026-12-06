@@ -41,6 +41,9 @@ type Config struct {
 	// MetricsAddr is where the worker serves Prometheus. The API serves
 	// /metrics on HTTPAddr.
 	MetricsAddr string
+	// PprofAddr serves net/http/pprof when set (for example :6060).
+	// Empty leaves the debugger off, including in production.
+	PprofAddr string
 }
 
 // Load reads configuration from the environment.
@@ -73,6 +76,7 @@ func Load() (Config, error) {
 		PayoutEncryptionKey: getenv("PAYOUT_ENCRYPTION_KEY", "twofold-dev-payout-key-32bytes!!"),
 		OTLPEndpoint:        getenv("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		MetricsAddr:         getenv("METRICS_ADDR", ":9092"),
+		PprofAddr:           getenv("PPROF_ADDR", ""),
 	}
 
 	if cfg.DatabaseURL == "" {
