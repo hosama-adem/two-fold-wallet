@@ -152,3 +152,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: the strongest rule must win, and the decision has to survive a rolled-back payment. `Evaluate` commits `risk_decisions` on its own short transaction so a freeze block still leaves a trail, then transfer returns `risk_blocked` without inserting a journal. A hold is the opposite shape: insert the transaction, place a `wallet_holds` row of kind `risk`, mark `needs_review`, and leave the books alone for Day 44.
 - Surprised: goose splits statements on `;` even inside `--` comments — a remark that said `config; each decision…` blew up migrate until the semicolon left the comment. Fail-closed is also real: if the fact queries error, the outcome is hold, not allow.
+
+## perf: k6, the pool deadlock, and an honest miss
+
+- Learned: a quiet allow has to store `[]` rules, not JSON `null`, or Postgres rejects the decision and every small transfer is a 500. And a risk decision that begins its own connection while the money transaction still holds one will stall the whole pool once `DB_MAX_CONNS` callers are in flight — the log says `risk: insert decision: timeout`, and p95 sits on the 10 second deadline.
+- Surprised: after that deadlock was gone, pprof was still ~94% argon2id. Sixteen in flight completed 10.8 transfers/s with p95 at 1.9 s. The 150 ms / 200 rps line and the 500 transfers/s line both missed, on 8 CPUs. The 1,000 seeded wallets matched the journal; the drift gauge stayed at 9 because of rows from November and early December, so the gauge NFR missed too.

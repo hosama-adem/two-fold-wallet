@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	_ "net/http/pprof"
 	"os"
 	"os/signal"
 	"syscall"
@@ -211,6 +213,15 @@ func run() int {
 		Burst:  cfg.AuthRateLimitBurst,
 		Window: cfg.AuthRateLimitWindow,
 	}))
+
+	if cfg.PprofAddr != "" {
+		go func() {
+			log.Info("pprof listening", "addr", cfg.PprofAddr)
+			if err := http.ListenAndServe(cfg.PprofAddr, nil); err != nil {
+				log.Error("pprof", "error", err)
+			}
+		}()
+	}
 
 	srv := httpserver.New(cfg, pool, log, httpserver.Options{
 		Auth:          authHandler,

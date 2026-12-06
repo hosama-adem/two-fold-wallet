@@ -15,20 +15,22 @@ type FiredRule struct {
 
 // Facts are the numbers the rules look at. Tests inject them directly.
 type Facts struct {
-	AmountMinor            int64
-	OutgoingInWindow       int64
-	NewRecipientsInWindow  int64
-	MedianOutgoingMinor    int64
-	DeviceFirstSeen        *time.Time
-	RecentInboundMinor     int64
-	RecipientWalletFrozen  bool
-	HasDeviceFingerprint   bool
-	Now                    time.Time
+	AmountMinor           int64
+	OutgoingInWindow      int64
+	NewRecipientsInWindow int64
+	MedianOutgoingMinor   int64
+	DeviceFirstSeen       *time.Time
+	RecentInboundMinor    int64
+	RecipientWalletFrozen bool
+	HasDeviceFingerprint  bool
+	Now                   time.Time
 }
 
 // evaluateRules runs every rule and returns the fired set plus the strongest outcome.
 func evaluateRules(cfg Config, f Facts) (Outcome, []FiredRule) {
-	var fired []FiredRule
+	// Non-nil so encoding.Marshal of a quiet allow is [] and not null.
+	// risk_decisions.rules_fired rejects null (jsonb_typeof must be array).
+	fired := make([]FiredRule, 0)
 	out := Allow
 
 	if f.RecipientWalletFrozen {
