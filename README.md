@@ -29,6 +29,7 @@ The UI should feel sharp. The backend is why the project exists.
 | Doc | What it is |
 |---|---|
 | [`docs/PRD.md`](docs/PRD.md) | Product, ledger, concurrency, API, NFRs |
+| [`docs/perf.md`](docs/perf.md) | k6 load test, profiles, and whether the NFR lines were met |
 | [`docs/implementation-plan.md`](docs/implementation-plan.md) | 49 days · 7 milestones · one issue per day |
 | [`docs/design-system.md`](docs/design-system.md) | Colour, type, money formatting, components |
 | [`docs/adr/0001-double-entry-ledger.md`](docs/adr/0001-double-entry-ledger.md) | ADR: direction + positive `amount_minor` |
