@@ -179,6 +179,10 @@ type movement struct {
 	note              string
 	idempotencyKey    string
 	deviceFingerprint string
+	// decision is scored and committed before the money transaction starts.
+	// Nil means moveOnTx should score itself (money-request pay, which
+	// already holds the caller's connection).
+	decision *risk.Decision
 }
 
 // Preview returns amount, fee, total debit, and recipient display — and moves
@@ -224,9 +228,12 @@ func (s *Service) Preview(ctx context.Context, in PreviewRequest) (PreviewResult
 
 // Transfer moves amount_minor from the sender's ETB wallet to the recipient.
 //
-// Recipient lookup and fee quote run on the pool *before* Begin so a burst of
-// concurrent transfers does not hold one connection per worker and then ask
-// the pool for another (that deadlock was a 500 under the daily-cap race).
+// Recipient lookup, the fee quote, and the risk decision run on the pool
+// *before* Begin. Risk commits its own short transaction. Doing that while
+// the money transaction already holds a connection deadlocks the pool once
+// every slot is taken: each caller waits for a second connection that will
+// never arrive (DB_MAX_CONNS=10, a 16-way storm, context deadline on
+// "risk: insert decision").
 // Inside the transaction:
 //  1. Lock both wallets (and their accounts) in sorted wallet-id order.
 //  2. Check freeze, self-send, available balance, and KYC tier limits.
@@ -260,13 +267,24 @@ func (s *Service) Transfer(ctx context.Context, in Request) (Result, error) {
 		return Result{}, errFeeChanged(in.ExpectedFeeMinor, feeMinor)
 	}
 
+	scored, err := s.scoreRisk(ctx, in.SenderUserID, recipient, in.AmountMinor, in.Currency, in.DeviceFingerprint)
+	if err != nil {
+		return Result{}, err
+	}
+	if scored != nil && scored.Outcome == risk.Block {
+		metrics.RecordMoneyMovement(kindP2P, "blocked")
+		return Result{}, risk.ErrBlocked()
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	out, err := s.moveOnTx(ctx, tx, p2pMovement(in, recipient, feeMinor))
+	mv := p2pMovement(in, recipient, feeMinor)
+	mv.decision = scored
+	out, err := s.moveOnTx(ctx, tx, mv)
 	if err != nil {
 		return Result{}, err
 	}
@@ -305,6 +323,15 @@ func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, 
 		return Result{}, httpx.ValidationFailed("Amount is too small to cover the merchant fee.")
 	}
 
+	scored, err := s.scoreRisk(ctx, in.PayerUserID, recipient, in.AmountMinor, in.Currency, in.DeviceFingerprint)
+	if err != nil {
+		return Result{}, err
+	}
+	if scored != nil && scored.Outcome == risk.Block {
+		metrics.RecordMoneyMovement(kindMerchantPayment, "blocked")
+		return Result{}, risk.ErrBlocked()
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, err
@@ -322,6 +349,7 @@ func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, 
 		note:              in.Note,
 		idempotencyKey:    in.IdempotencyKey,
 		deviceFingerprint: in.DeviceFingerprint,
+		decision:          scored,
 	})
 	if err != nil {
 		return Result{}, err
@@ -330,6 +358,45 @@ func (s *Service) MerchantPay(ctx context.Context, in MerchantPayment) (Result, 
 		return Result{}, err
 	}
 	return out, nil
+}
+
+// scoreRisk commits the decision on its own connection, then returns.
+// The caller must not be holding a pool connection. A nil decision means
+// risk is not wired.
+func (s *Service) scoreRisk(
+	ctx context.Context,
+	sender uuid.UUID,
+	recipient resolvedRecipient,
+	amount int64,
+	currency, device string,
+) (*risk.Decision, error) {
+	if s.risk == nil {
+		return nil, nil
+	}
+	frozen := false
+	w, err := transferdb.New(s.pool).GetWalletByUserCurrency(ctx, transferdb.GetWalletByUserCurrencyParams{
+		UserID:   recipient.UserID,
+		Currency: currency,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, err
+	default:
+		frozen = w.Status == "frozen" || w.FreezeMode == "full"
+	}
+	d, err := s.risk.Evaluate(ctx, nil, risk.Input{
+		UserID:                sender,
+		RecipientUserID:       recipient.UserID,
+		AmountMinor:           amount,
+		Currency:              currency,
+		DeviceFingerprint:     device,
+		RecipientWalletFrozen: frozen,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func p2pMovement(in Request, recipient resolvedRecipient, feeMinor int64) movement {
@@ -436,7 +503,18 @@ func (s *Service) moveOnTx(ctx context.Context, tx pgx.Tx, mv movement) (Result,
 	}
 
 	var decision risk.Decision
-	if s.risk != nil {
+	if mv.decision != nil {
+		decision = *mv.decision
+		// A freeze that landed after scoring must not post. The allow row
+		// is already committed; the money transaction rolls back.
+		if decision.Outcome == risk.Block || to.Status == "frozen" || to.FreezeMode == "full" {
+			metrics.RecordMoneyMovement(mv.kind, "blocked")
+			return Result{}, risk.ErrBlocked()
+		}
+	} else if s.risk != nil {
+		// Money-request pay already holds the caller's connection. Evaluate
+		// commits on a second one so a block survives that caller's rollback.
+		// POST /v1/transfers does not use this branch.
 		var err error
 		decision, err = s.risk.Evaluate(ctx, tx, risk.Input{
 			UserID:                mv.senderUserID,
