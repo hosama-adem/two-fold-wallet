@@ -255,12 +255,17 @@ jobs:
       - name: Build simulator image
         run: docker build -f backend/Dockerfile.simulator -t twofold-simulator:ci backend
 
+      # Run Trivy from the official image. The GitHub Action installer was
+      # failing mid-download on setup-trivy; the socket path keeps the scan
+      # on the image we just built without that install step.
       - name: Trivy image scan
-        uses: aquasecurity/trivy-action@v0.32.0
-        with:
-          image-ref: twofold-simulator:ci
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL,HIGH
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --pkg-types os,library \
+            --severity CRITICAL,HIGH \
+            --format table \
+            twofold-simulator:ci
