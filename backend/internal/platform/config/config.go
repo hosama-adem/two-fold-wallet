@@ -88,11 +88,29 @@ func Load() (Config, error) {
 	if cfg.StaffJWTSigningKey == "" {
 		return Config{}, fmt.Errorf("STAFF_JWT_SIGNING_KEY is required")
 	}
-	if cfg.AppEnv == "production" && strings.HasPrefix(cfg.StaffTOTPKey, "dev-only-") {
-		return Config{}, fmt.Errorf("STAFF_TOTP_ENCRYPTION_KEY must be set in production")
+	if err := rejectSandboxSecrets(cfg); err != nil {
+		return Config{}, err
 	}
 
 	return cfg, nil
+}
+
+// rejectSandboxSecrets refuses the well-known local defaults once APP_ENV is
+// production. Development keeps them so `./dev.sh up` still boots.
+func rejectSandboxSecrets(cfg Config) error {
+	if cfg.AppEnv != "production" {
+		return nil
+	}
+	if strings.HasPrefix(cfg.StaffTOTPKey, "dev-only-") || cfg.StaffTOTPKey == "" {
+		return fmt.Errorf("STAFF_TOTP_ENCRYPTION_KEY must be set in production")
+	}
+	if cfg.ProviderHMACSecret == "" || cfg.ProviderHMACSecret == "dev-simulator-hmac-secret" {
+		return fmt.Errorf("PROVIDER_HMAC_SECRET must be set in production")
+	}
+	if cfg.PayoutEncryptionKey == "" || cfg.PayoutEncryptionKey == "twofold-dev-payout-key-32bytes!!" {
+		return fmt.Errorf("PAYOUT_ENCRYPTION_KEY must be set in production")
+	}
+	return nil
 }
 
 // normalizePEM turns env-friendly PEM blobs into parseable PEM text.
