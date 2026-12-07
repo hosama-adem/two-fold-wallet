@@ -30,6 +30,9 @@ The UI should feel sharp. The backend is why the project exists.
 |---|---|
 | [`docs/PRD.md`](docs/PRD.md) | Product, ledger, concurrency, API, NFRs |
 | [`docs/perf.md`](docs/perf.md) | k6 load test, profiles, and whether the NFR lines were met |
+| [`docs/security/threat-model.md`](docs/security/threat-model.md) | STRIDE per component, trust boundaries, what we accept |
+| [`docs/security/asvs-l1.md`](docs/security/asvs-l1.md) | OWASP ASVS 4.0.3 Level 1, with evidence |
+| [`docs/security/findings.md`](docs/security/findings.md) | Open findings. High and critical need a written reason |
 | [`docs/implementation-plan.md`](docs/implementation-plan.md) | 49 days · 7 milestones · one issue per day |
 | [`docs/design-system.md`](docs/design-system.md) | Colour, type, money formatting, components |
 | [`docs/adr/0001-double-entry-ledger.md`](docs/adr/0001-double-entry-ledger.md) | ADR: direction + positive `amount_minor` |
