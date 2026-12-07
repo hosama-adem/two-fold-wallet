@@ -136,7 +136,7 @@ Source of truth for the ledger. Local compose publishes `5434` with user `twofol
 | Spoofing | An outsider posts `/webhooks/providers/simulator` and credits a wallet. | `VerifyWebhookSignature` runs before a journal. Failures increment a metric. | The dev secret is in compose. Production boot refuses it. |
 | Tampering | Replay of a captured webhook. | Event id is inserted first. A duplicate is `duplicate: true` and does not post again. | A new event id with a stolen secret still posts. The secret is the control. |
 | Repudiation | A top-up with no provider event. | The webhook row stores a payload hash. | The simulator is not a real PSP. There is no bank statement to compare. |
-| Information disclosure | The container runs as root and a shell escape reads the secret. | The image runs as uid 10001, no home directory. | The secret is still an env var in the process. |
+| Information disclosure | The container runs as root and a shell escape reads the secret. | Scratch image, uid 10001, no shell. | The secret is still an env var in the process. |
 | Denial of service | Amount suffixes that delay or stay silent. | Those suffixes are the test rail. The customer sees a pending state with a reason. | They are not an availability control. |
 | Elevation | The simulator is treated as production Telebirr. | The README and the demo banner say simulated money. The API provider name is `simulator`. | A deploy that points `PROVIDER_BASE_URL` at a real host with the dev secret would be a misconfiguration. Production refuses the dev secret. |
 

@@ -37,7 +37,7 @@ None open.
 | No CSP or HSTS on the customer web. The console had a partial header set and no CSP. | Both apps send HSTS, CSP, `nosniff`, frame denial, `no-referrer`, and a permissions policy. |
 | API responses had no download disposition, cache policy, or CSP. | `SecurityHeaders` on the Gin stack. |
 | Production would boot with the dev HMAC secret, dev payout key, and dev TOTP key. | `APP_ENV=production` refuses those three. |
-| Simulator image ran as root on Alpine 3.20. | Alpine 3.23, uid 10001, no shell user home. |
+| Simulator image ran as root on Alpine 3.20, then Trivy flagged busybox/openssl on Alpine 3.23. | Scratch runtime, uid 10001, CA bundle only. No OS package surface. |
 | Signup password in `sessionStorage`. | Memory only, cleared when the PIN is saved. |
 | `govulncheck` reported reachable Go and OpenTelemetry issues. | Go 1.26.11, OpenTelemetry 1.47, `x/net` 0.60, gRPC 1.83.2. The Gin module moved with the otelgin release that carries those fixes. |
 | `pnpm audit` reported critical Next.js, Vitest, Vite, and PostCSS issues. | Next.js 15.5.29, Vitest 4.1.12, Vite 6.4.6. Next's locked PostCSS 8.4.31 is overridden to 8.5.34. |
