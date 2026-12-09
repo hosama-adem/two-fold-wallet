@@ -2,12 +2,18 @@
 export const DEMO_BANNER = "Simulated money. Twofold is a portfolio project.";
 
 type DemoEnv = {
-  NEXT_PUBLIC_DEMO_MODE?: string;
-  NEXT_PUBLIC_DEMO_OTP?: string;
+  NEXT_PUBLIC_DEMO_MODE?: string | undefined;
+  NEXT_PUBLIC_DEMO_OTP?: string | undefined;
 };
 
 function demoEnv(env?: DemoEnv): DemoEnv {
-  return env ?? (process.env as DemoEnv);
+  // Read each NEXT_PUBLIC key on its own. Next inlines those member
+  // expressions into the client bundle. Casting process.env does not.
+  if (env) return env;
+  return {
+    NEXT_PUBLIC_DEMO_MODE: process.env.NEXT_PUBLIC_DEMO_MODE,
+    NEXT_PUBLIC_DEMO_OTP: process.env.NEXT_PUBLIC_DEMO_OTP,
+  };
 }
 
 /** True when this build is the public demo. NEXT_PUBLIC_* is fixed at build time. */
