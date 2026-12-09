@@ -93,4 +93,29 @@ func TestNotFoundProblem(t *testing.T) {
 	if p.Code != httpx.CodeNotFound {
 		t.Fatalf("code = %q", p.Code)
 	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("nosniff = %q", rec.Header().Get("X-Content-Type-Options"))
+	}
+	if !strings.Contains(rec.Header().Get("Strict-Transport-Security"), "max-age=") {
+		t.Fatalf("hsts = %q", rec.Header().Get("Strict-Transport-Security"))
+	}
+	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("csp = %q", rec.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestAPIDownloadDisposition(t *testing.T) {
+	t.Parallel()
+
+	srv := httpserver.New(config.Config{AppEnv: "test", HTTPAddr: ":0"}, nil, slog.New(slog.NewTextHandler(os.Stderr, nil)), httpserver.Options{})
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	rec := httptest.NewRecorder()
+	srv.Engine().ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="api.json"` {
+		t.Fatalf("content-disposition = %q", got)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("cache-control = %q", rec.Header().Get("Cache-Control"))
+	}
 }

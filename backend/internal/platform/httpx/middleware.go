@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -53,7 +54,7 @@ func WithUserID(fn func(*gin.Context) (string, bool)) MiddlewareOption {
 }
 
 // Standard returns middleware in the required order:
-// request ID → recover → access log → body limit → timeout.
+// security headers → request ID → recover → access log → body limit → timeout.
 func Standard(opts ...MiddlewareOption) []gin.HandlerFunc {
 	cfg := middlewareConfig{
 		bodyLimit: DefaultBodyLimit,
@@ -65,12 +66,53 @@ func Standard(opts ...MiddlewareOption) []gin.HandlerFunc {
 	}
 
 	return []gin.HandlerFunc{
+		SecurityHeaders(),
 		RequestID(),
 		Recover(cfg.log),
 		AccessLog(cfg.log, cfg.userID),
 		MaxBodyBytes(cfg.bodyLimit),
 		Timeout(cfg.timeout),
 	}
+}
+
+// SecurityHeaders sets the API response policy before any handler writes.
+// JSON routes get a locked-down CSP and an attachment disposition so a browser
+// will not sniff a response into an active document. /docs is the development
+// Redoc shell and is the only route allowed to load the Redoc script.
+func SecurityHeaders() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		// Browsers ignore HSTS on plain HTTP. A TLS terminator in front of the
+		// API still wants the header on the response it forwards.
+		h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		h.Set("Cache-Control", "no-store")
+		path := c.Request.URL.Path
+		if path == "/docs" {
+			h.Set("Content-Security-Policy", docsCSP)
+		} else {
+			h.Set("Content-Security-Policy", apiCSP)
+		}
+		if apiPath(path) && h.Get("Content-Disposition") == "" {
+			h.Set("Content-Disposition", `attachment; filename="api.json"`)
+		}
+		c.Next()
+	}
+}
+
+const (
+	apiCSP  = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+	docsCSP = "default-src 'self'; script-src https://cdn.redoc.ly; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+)
+
+func apiPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/") ||
+		path == "/v1" ||
+		strings.HasPrefix(path, "/admin/") ||
+		strings.HasPrefix(path, "/webhooks/")
 }
 
 // RequestID accepts X-Request-ID or generates one, echoes it, and stores it on the context.

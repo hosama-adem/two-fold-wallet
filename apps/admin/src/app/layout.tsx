@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree, Fraunces, IBM_Plex_Mono } from "next/font/google";
+import { headers } from "next/headers";
 
 import { Providers } from "@/components/providers";
 
@@ -39,9 +40,14 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={`${figtree.variable} ${fraunces.variable} ${plexMono.variable}`}>
+    <html
+      lang="en"
+      {...(nonce !== undefined ? { nonce } : {})}
+      className={`${figtree.variable} ${fraunces.variable} ${plexMono.variable}`}
+    >
       <body>
         <Providers>{children}</Providers>
       </body>

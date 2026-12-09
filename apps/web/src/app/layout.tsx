@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree, Fraunces, IBM_Plex_Mono, Noto_Sans_Ethiopic } from "next/font/google";
+import { headers } from "next/headers";
 
 import { Providers } from "@/components/providers";
 
@@ -47,15 +48,19 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Reading headers opts every page into dynamic rendering so the CSP nonce
+  // on this document matches the nonce middleware just generated.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
+      {...(nonce !== undefined ? { nonce } : {})}
       suppressHydrationWarning
       className={`${figtree.variable} ${fraunces.variable} ${plexMono.variable} ${notoEthiopic.variable}`}
     >
       <body>
-        <Providers>{children}</Providers>
+        <Providers {...(nonce !== undefined ? { nonce } : {})}>{children}</Providers>
       </body>
     </html>
   );

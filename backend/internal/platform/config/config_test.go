@@ -83,3 +83,40 @@ func TestLoadObservabilityDefaults(t *testing.T) {
 		t.Fatalf("MetricsAddr = %q", cfg.MetricsAddr)
 	}
 }
+
+func TestLoadProductionRejectsSandboxSecrets(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=disable")
+	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
+	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
+	t.Setenv("STAFF_TOTP_ENCRYPTION_KEY", "dev-only-change-me-staff-totp-encryption-key")
+	t.Setenv("SIMULATOR_HMAC_SECRET", "dev-simulator-hmac-secret")
+	t.Setenv("PAYOUT_ENCRYPTION_KEY", "twofold-dev-payout-key-32bytes!!")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected production to refuse sandbox secrets")
+	}
+	if !strings.Contains(err.Error(), "STAFF_TOTP_ENCRYPTION_KEY") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoadProductionAcceptsReplacedSecrets(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=require")
+	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
+	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
+	t.Setenv("STAFF_TOTP_ENCRYPTION_KEY", "production-totp-key")
+	t.Setenv("SIMULATOR_HMAC_SECRET", "production-hmac-secret")
+	t.Setenv("PROVIDER_HMAC_SECRET", "production-hmac-secret")
+	t.Setenv("PAYOUT_ENCRYPTION_KEY", "production-payout-key-32bytes!!!!")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProviderHMACSecret != "production-hmac-secret" {
+		t.Fatalf("ProviderHMACSecret = %q", cfg.ProviderHMACSecret)
+	}
+}

@@ -1,13 +1,18 @@
-# Local Telebirr/Chapa stand-in (Day 22).
-FROM golang:1.26-alpine AS build
+# Local Telebirr/Chapa stand-in (Day 22 / Day 47).
+# Static binary, scratch runtime — no Alpine busybox/openssl packages for Trivy to fail on.
+FROM golang:1.26.11-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /simulator ./cmd/simulator
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /simulator ./cmd/simulator
 
-FROM alpine:3.20
+FROM alpine:3.23 AS certs
 RUN apk add --no-cache ca-certificates
-COPY --from=build /simulator /usr/local/bin/simulator
+
+FROM scratch
+COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /simulator /simulator
+USER 10001:10001
 EXPOSE 8091
-ENTRYPOINT ["/usr/local/bin/simulator"]
+ENTRYPOINT ["/simulator"]

@@ -157,3 +157,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: a quiet allow has to store `[]` rules, not JSON `null`, or Postgres rejects the decision and every small transfer is a 500. And a risk decision that begins its own connection while the money transaction still holds one will stall the whole pool once `DB_MAX_CONNS` callers are in flight — the log says `risk: insert decision: timeout`, and p95 sits on the 10 second deadline.
 - Surprised: after that deadlock was gone, pprof was still ~94% argon2id. Sixteen in flight completed 10.8 transfers/s with p95 at 1.9 s. The 150 ms / 200 rps line and the 500 transfers/s line both missed, on 8 CPUs. The 1,000 seeded wallets matched the journal; the drift gauge stayed at 9 because of rows from November and early December, so the gauge NFR missed too.
+
+## security: threat model and ASVS level 1
+
+- Learned: Level 1 is a checklist with file paths, and STRIDE only helps when each row names the control that already exists. The signup password was in `sessionStorage` for the PIN handoff. Memory is enough, because a reload already falls back to login.
+- Surprised: HSTS and a script nonce are the easy headers. `upgrade-insecure-requests` on `http://localhost` blanks the dev app, and a style nonce silently disables `'unsafe-inline'`, which the balance bar needs.

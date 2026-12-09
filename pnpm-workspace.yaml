@@ -1,2 +1,10 @@
 packages:
   - "apps/*"
+
+# Next 15.5 still depends on postcss 8.4, and Vitest would otherwise
+# resolve a Vite below the patched 6.4 line. pnpm 10 reads overrides here.
+overrides:
+  postcss: 8.5.34
+  next>postcss: 8.5.34
+  vite: 6.4.6
+  tinypool: 2.1.2
