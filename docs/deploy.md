@@ -1,6 +1,28 @@
 # Deploy
 
-Public demo. Simulated money. The images are distroless and run as uid 65532. There is no shell inside them, so migrations are a binary, not a script.
+Public demo. Simulated money.
+
+## Two minutes
+
+On the hosted customer app, with `APP_ENV=demo` and the database seeded once:
+
+1. Create an account. The code is `424242`.
+2. Set a PIN. Verification credits 500.00 ETB through a top-up journal.
+3. Send a little to `@hana`.
+
+```bash
+APP_ENV=demo make seed-demo
+```
+
+That writes Hana, Abel, Meron, Tomoca Coffee (`T0M0CA11`), Shola Market (`SH0A2211`), and a month of history. It refuses `APP_ENV=production`. A second run posts nothing.
+
+Seeded sign-in, if you want to look at that history: `+251911100101`, password `demo-pass-1`, PIN `2580`.
+
+The banner on both apps reads: Simulated money. Twofold is a portfolio project.
+
+## Images
+
+Distroless, uid 65532, no shell. Migrations are a binary, not a script.
 
 | Piece | Image | Host |
 |---|---|---|

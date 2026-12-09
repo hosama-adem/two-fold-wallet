@@ -133,6 +133,8 @@ services:
     build:
       context: .
       dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_DEMO_MODE: "true"
     environment:
       API_BASE_URL: http://api:8080
       PORT: "3000"

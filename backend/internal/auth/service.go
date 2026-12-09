@@ -43,6 +43,12 @@ type WalletProvisioner interface {
 	OpenETB(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (wallet.Opened, error)
 }
 
+// WelcomeFunder credits a new demo wallet inside the verification transaction.
+// Nil outside APP_ENV=demo, so a normal sign-up opens an empty wallet.
+type WelcomeFunder interface {
+	Fund(ctx context.Context, tx pgx.Tx, userID uuid.UUID, opened wallet.Opened) error
+}
+
 // LimitUsage loads KYC tier caps and rolling usage for GET /v1/me.
 type LimitUsage interface {
 	ForUser(ctx context.Context, userID uuid.UUID) (limit.Usage, error)
@@ -66,6 +72,10 @@ type Service struct {
 	log        *slog.Logger
 	clock      Clock
 	refreshTTL time.Duration
+	// demoOTP, when set, is the only code issueOTP stores. Empty means a
+	// random code. Production config refuses to set this.
+	demoOTP string
+	welcome WelcomeFunder
 }
 
 // ServiceDeps wires auth use-cases.
@@ -81,6 +91,10 @@ type ServiceDeps struct {
 	SMS        SMSSender
 	Log        *slog.Logger
 	RefreshTTL time.Duration
+	// DemoOTP is the published code for APP_ENV=demo. Empty keeps random OTPs.
+	DemoOTP string
+	// Welcome, when set, funds a newly opened wallet in the verify transaction.
+	Welcome WelcomeFunder
 }
 
 // NewService wires auth use-cases.
@@ -127,6 +141,8 @@ func NewService(deps ServiceDeps) *Service {
 		log:        log,
 		clock:      systemClock{},
 		refreshTTL: refreshTTL,
+		demoOTP:    deps.DemoOTP,
+		welcome:    deps.Welcome,
 	}
 }
 
@@ -304,11 +320,17 @@ func (s *Service) activateWithWallet(ctx context.Context, phone string, otpID uu
 	if _, err := s.users.MarkPhoneVerifiedTx(ctx, tx, locked.ID); err != nil {
 		return err
 	}
-	if _, err := s.wallets.OpenETB(ctx, tx, locked.ID); err != nil {
+	opened, err := s.wallets.OpenETB(ctx, tx, locked.ID)
+	if err != nil {
 		if isUniqueViolation(err) {
 			return httpx.ValidationFailed(genericVerifyFail)
 		}
 		return err
+	}
+	if opened.Created && s.welcome != nil {
+		if err := s.welcome.Fund(ctx, tx, locked.ID, opened); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
@@ -357,6 +379,16 @@ func (s *Service) ResendOTP(ctx context.Context, in ResendOTPInput) (MessageResp
 
 var errCooldown = errors.New("otp resend cooldown")
 
+// issueCode returns the published demo OTP when one is configured, otherwise
+// a random 6-digit code. The demo code is not a backdoor: production refuses
+// to set it, and the hash check is the same either way.
+func (s *Service) issueCode() (string, error) {
+	if s.demoOTP != "" {
+		return s.demoOTP, nil
+	}
+	return GenerateOTP()
+}
+
 func (s *Service) issueOTP(ctx context.Context, phone string, enforceCooldown bool) error {
 	if enforceCooldown {
 		latest, err := s.users.LatestOTP(ctx, phone, user.PurposeVerifyPhone)
@@ -370,7 +402,7 @@ func (s *Service) issueOTP(ctx context.Context, phone string, enforceCooldown bo
 		}
 	}
 
-	code, err := GenerateOTP()
+	code, err := s.issueCode()
 	if err != nil {
 		return httpx.Internal("Could not generate verification code.")
 	}

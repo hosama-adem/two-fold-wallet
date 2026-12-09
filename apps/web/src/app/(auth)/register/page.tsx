@@ -14,6 +14,7 @@ import { api, assertOk } from "@/lib/api/client";
 import { ApiError, mapProblemToFields } from "@/lib/api/problem";
 import { stashSignupPassword, stashSignupPhone } from "@/lib/auth/flow";
 import { registerSchema, type RegisterValues } from "@/lib/auth/schemas";
+import { publishedDemoOTP } from "@/lib/demo";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -58,10 +59,15 @@ export default function RegisterPage() {
     }
   });
 
+  const demoCode = publishedDemoOTP();
   return (
     <AuthCard
       title="Create your account"
-      description="We will text a 6-digit code. No wallet opens until the phone is verified."
+      description={
+        demoCode
+          ? `The demo code is ${demoCode}. No SMS is sent. Verifying opens a wallet with a simulated balance.`
+          : "We will text a 6-digit code. No wallet opens until the phone is verified."
+      }
     >
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
         <div className="space-y-1.5">

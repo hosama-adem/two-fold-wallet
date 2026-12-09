@@ -86,6 +86,8 @@ func TestLoadObservabilityDefaults(t *testing.T) {
 
 func TestLoadProductionRejectsSandboxSecrets(t *testing.T) {
 	t.Setenv("APP_ENV", "production")
+	t.Setenv("DEMO_OTP", "")
+	t.Setenv("DEMO_WELCOME_MINOR", "")
 	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=disable")
 	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
 	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
@@ -102,8 +104,51 @@ func TestLoadProductionRejectsSandboxSecrets(t *testing.T) {
 	}
 }
 
+func TestLoadDemoPublishesOTPAndWelcome(t *testing.T) {
+	t.Setenv("APP_ENV", "demo")
+	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=disable")
+	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
+	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
+	t.Setenv("DEMO_OTP", "")
+	t.Setenv("DEMO_WELCOME_MINOR", "")
+	t.Setenv("AUTH_RATE_LIMIT_BURST", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DemoOTP != "424242" {
+		t.Fatalf("DemoOTP = %q", cfg.DemoOTP)
+	}
+	if cfg.DemoWelcomeMinor != 50_000 {
+		t.Fatalf("DemoWelcomeMinor = %d", cfg.DemoWelcomeMinor)
+	}
+	if cfg.AuthRateLimitBurst != 30 {
+		t.Fatalf("burst = %d, want the demo default", cfg.AuthRateLimitBurst)
+	}
+}
+
+func TestLoadProductionRefusesDemoOTP(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=require")
+	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
+	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")
+	t.Setenv("STAFF_TOTP_ENCRYPTION_KEY", "production-totp-key")
+	t.Setenv("SIMULATOR_HMAC_SECRET", "production-hmac-secret")
+	t.Setenv("PROVIDER_HMAC_SECRET", "production-hmac-secret")
+	t.Setenv("PAYOUT_ENCRYPTION_KEY", "production-payout-key-32bytes!!!!")
+	t.Setenv("DEMO_OTP", "424242")
+
+	_, err := config.Load()
+	if err == nil || !strings.Contains(err.Error(), "DEMO_OTP") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestLoadProductionAcceptsReplacedSecrets(t *testing.T) {
 	t.Setenv("APP_ENV", "production")
+	t.Setenv("DEMO_OTP", "")
+	t.Setenv("DEMO_WELCOME_MINOR", "")
 	t.Setenv("DATABASE_URL", "postgres://twofold:twofold@localhost:5432/twofold?sslmode=require")
 	t.Setenv("JWT_SIGNING_KEY", testPEM(t))
 	t.Setenv("STAFF_JWT_SIGNING_KEY", "staff-key")

@@ -44,6 +44,12 @@ type Config struct {
 	// PprofAddr serves net/http/pprof when set (for example :6060).
 	// Empty leaves the debugger off, including in production.
 	PprofAddr string
+	// DemoOTP is the published phone code. Empty unless APP_ENV=demo.
+	// Production refuses to boot when DEMO_OTP is set.
+	DemoOTP string
+	// DemoWelcomeMinor is credited, through a top-up journal, the first time
+	// a visitor verifies a phone. Zero outside APP_ENV=demo.
+	DemoWelcomeMinor int64
 }
 
 // Load reads configuration from the environment.
@@ -88,11 +94,57 @@ func Load() (Config, error) {
 	if cfg.StaffJWTSigningKey == "" {
 		return Config{}, fmt.Errorf("STAFF_JWT_SIGNING_KEY is required")
 	}
+	if err := applyDemo(&cfg); err != nil {
+		return Config{}, err
+	}
 	if err := rejectSandboxSecrets(cfg); err != nil {
 		return Config{}, err
 	}
 
 	return cfg, nil
+}
+
+// applyDemo publishes a fixed OTP and a welcome balance when APP_ENV=demo,
+// and refuses both when APP_ENV=production. Development is unchanged: codes
+// stay random and no welcome journal is posted.
+func applyDemo(cfg *Config) error {
+	if cfg.AppEnv == "production" {
+		if os.Getenv("DEMO_OTP") != "" {
+			return fmt.Errorf("DEMO_OTP is refused when APP_ENV=production")
+		}
+		if os.Getenv("DEMO_WELCOME_MINOR") != "" {
+			return fmt.Errorf("DEMO_WELCOME_MINOR is refused when APP_ENV=production")
+		}
+		return nil
+	}
+	if cfg.AppEnv != "demo" {
+		return nil
+	}
+	cfg.DemoOTP = getenv("DEMO_OTP", "424242")
+	if !sixDigits(cfg.DemoOTP) {
+		return fmt.Errorf("DEMO_OTP must be 6 digits")
+	}
+	cfg.DemoWelcomeMinor = int64(int32Env("DEMO_WELCOME_MINOR", 50_000))
+	// Tier 0 max balance is 5,000.00 ETB. A larger welcome cannot be spent.
+	if cfg.DemoWelcomeMinor <= 0 || cfg.DemoWelcomeMinor > 500_000 {
+		return fmt.Errorf("DEMO_WELCOME_MINOR must be between 1 and 500000")
+	}
+	if os.Getenv("AUTH_RATE_LIMIT_BURST") == "" {
+		cfg.AuthRateLimitBurst = 30
+	}
+	return nil
+}
+
+func sixDigits(s string) bool {
+	if len(s) != 6 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // rejectSandboxSecrets refuses the well-known local defaults once APP_ENV is

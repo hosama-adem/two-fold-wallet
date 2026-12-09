@@ -15,6 +15,7 @@ import (
 	"github.com/hosama-adem/twofold/backend/internal/admin"
 	"github.com/hosama-adem/twofold/backend/internal/audit"
 	"github.com/hosama-adem/twofold/backend/internal/auth"
+	"github.com/hosama-adem/twofold/backend/internal/demo"
 	"github.com/hosama-adem/twofold/backend/internal/funding"
 	"github.com/hosama-adem/twofold/backend/internal/history"
 	"github.com/hosama-adem/twofold/backend/internal/idempotency"
@@ -97,6 +98,11 @@ func run() int {
 	})
 
 	limits := limit.NewService(pool)
+	var welcome auth.WelcomeFunder
+	if cfg.DemoWelcomeMinor > 0 {
+		welcome = demo.Welcome{AmountMinor: cfg.DemoWelcomeMinor}
+		log.Info("demo mode", "otp", cfg.DemoOTP, "welcome_minor", cfg.DemoWelcomeMinor)
+	}
 	authSvc := auth.NewService(auth.ServiceDeps{
 		Users:      users,
 		Sessions:   sessions,
@@ -109,6 +115,8 @@ func run() int {
 		SMS:        auth.LogSMSSender{Log: log},
 		Log:        log,
 		RefreshTTL: cfg.RefreshTokenTTL,
+		DemoOTP:    cfg.DemoOTP,
+		Welcome:    welcome,
 	})
 	authHandler := auth.NewHandler(authSvc, limiter)
 	walletHandler := wallet.NewHandler(wallets, authHandler.RequireAccess(), auth.UserIDFromContext)

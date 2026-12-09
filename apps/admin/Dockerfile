@@ -14,7 +14,9 @@ COPY apps/admin/package.json apps/admin/package.json
 RUN pnpm install --frozen-lockfile --filter @twofold/admin...
 
 COPY apps/admin apps/admin
-ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_DEMO_MODE=false
+ENV NEXT_PUBLIC_DEMO_MODE=$NEXT_PUBLIC_DEMO_MODE \
+    NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @twofold/admin build \
     && mkdir -p apps/admin/public
 
