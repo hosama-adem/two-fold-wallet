@@ -16,6 +16,7 @@ import { api, assertOk } from "@/lib/api/client";
 import { ApiError, mapProblemToFields } from "@/lib/api/problem";
 import { readSignupPassword, readSignupPhone, stashSignupPhone } from "@/lib/auth/flow";
 import { verifySchema, type VerifyValues } from "@/lib/auth/schemas";
+import { publishedDemoOTP } from "@/lib/demo";
 
 const RESEND_SECONDS = 60;
 
@@ -44,6 +45,7 @@ function VerifyForm() {
   });
 
   const phone = watch("phone");
+  const demoCode = publishedDemoOTP();
 
   useEffect(() => {
     if (phone) stashSignupPhone(phone);
@@ -108,7 +110,11 @@ function VerifyForm() {
   return (
     <AuthCard
       title="Enter the code"
-      description="Check the API logs for the OTP in local dev (SMS is logged, not sent)."
+      description={
+        demoCode
+          ? "Every visitor uses the same code. It only works while this host is in demo mode."
+          : "Check the API logs for the OTP in local dev (SMS is logged, not sent)."
+      }
     >
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
         <div className="space-y-1.5">
@@ -132,6 +138,15 @@ function VerifyForm() {
             )}
           />
           {errors.code ? <p className="text-caption text-danger">{errors.code.message}</p> : null}
+          {demoCode ? (
+            <button
+              type="button"
+              className="font-mono text-caption font-medium text-highland"
+              onClick={() => setValue("code", demoCode, { shouldValidate: true })}
+            >
+              Use {demoCode}
+            </button>
+          ) : null}
         </div>
         {formError ? <p className="text-caption text-danger">{formError}</p> : null}
         <Button type="submit" className="w-full" disabled={isSubmitting}>

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Figtree, Fraunces, IBM_Plex_Mono, Noto_Sans_Ethiopic } from "next/font/google";
 import { headers } from "next/headers";
 
+import { DemoBanner } from "@/components/demo/banner";
 import { Providers } from "@/components/providers";
 
 import "./globals.css";
@@ -60,6 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       className={`${figtree.variable} ${fraunces.variable} ${plexMono.variable} ${notoEthiopic.variable}`}
     >
       <body>
+        <DemoBanner />
         <Providers {...(nonce !== undefined ? { nonce } : {})}>{children}</Providers>
       </body>
     </html>

@@ -1,0 +1,12 @@
+# Simulator service. Dockerfile target: simulator.
+# Do not give this service a public domain. The API calls it on the
+# private Railway network. Start command: empty (ENTRYPOINT is /simulator).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "backend/Dockerfile"
+watchPatterns = ["backend/**"]
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

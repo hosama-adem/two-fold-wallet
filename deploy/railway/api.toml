@@ -1,0 +1,19 @@
+# Railway reads a single railway.toml from the repo root.
+# Copy this file to /railway.toml for the API service, or set the same
+# values in the service UI. Worker and simulator are separate services:
+# same Dockerfile, different build target (worker, simulator).
+#
+# Start command stays empty so the image ENTRYPOINT (/api) is used.
+# Run migrations as a pre-deploy command, not inside the API process:
+#   /migrate -command=up -dir=/migrations
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "backend/Dockerfile"
+watchPatterns = ["backend/**"]
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 10
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

@@ -95,6 +95,13 @@ case "$cmd" in
     fi
     cd "$BACKEND" && go run ./cmd/seed
     ;;
+  seed-demo)
+    if [[ "${APP_ENV:-}" == "production" ]]; then
+      echo "refusing to seed production"
+      exit 1
+    fi
+    cd "$BACKEND" && go run ./cmd/seeddemo
+    ;;
   seed-load)
     if [[ "${APP_ENV:-}" == "production" ]]; then
       echo "refusing to seed production"
@@ -106,7 +113,7 @@ case "$cmd" in
     cd "$BACKEND" && go run ./cmd/seedload -drift
     ;;
   *)
-    echo "usage: ./dev.sh {up|down|run|worker|build|test|test-concurrency|vet|lint|health|ready|migrate-up|migrate-down|migrate-new|generate|seed|seed-load|load-drift|observe-up|observe-down}"
+    echo "usage: ./dev.sh {up|down|run|worker|build|test|test-concurrency|vet|lint|health|ready|migrate-up|migrate-down|migrate-new|generate|seed|seed-demo|seed-load|load-drift|observe-up|observe-down}"
     exit 1
     ;;
 esac

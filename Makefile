@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-demo seed-load load-browse load-storm load-drift admin observe-up observe-down images images-web demo-up demo-down
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -26,6 +26,21 @@ tidy: ## Refresh Go module sums
 
 build: ## Compile the API
 	cd $(BACKEND) && go build -o bin/api ./cmd/api
+
+images: ## Distroless api, worker, and simulator images
+	docker build -f $(BACKEND)/Dockerfile --target api -t twofold-api:local $(BACKEND)
+	docker build -f $(BACKEND)/Dockerfile --target worker -t twofold-worker:local $(BACKEND)
+	docker build -f $(BACKEND)/Dockerfile --target simulator -t twofold-simulator:local $(BACKEND)
+
+images-web: ## Distroless Next.js images for the customer app and the console
+	docker build -f apps/web/Dockerfile -t twofold-web:local .
+	docker build -f apps/admin/Dockerfile -t twofold-admin:local .
+
+demo-up: ## Run the distroless images with a local demo database
+	docker compose -f docker-compose.demo.yml up -d --build
+
+demo-down: ## Stop the local demo stack (keeps twofold-demo-pgdata)
+	docker compose -f docker-compose.demo.yml down
 
 worker: ## Run River workers (outbox, expiry, top-up poll, drift, settlement)
 	@test -f $(ROOT)/.env || (echo "missing .env — copy .env.example to .env" && exit 1)
@@ -69,6 +84,10 @@ generate: ## Regenerate sqlc code (requires sqlc CLI on PATH)
 seed: ## Dev-only: open the sample ETB wallet and fund it with a journal
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
 	cd $(BACKEND) && go run ./cmd/seed
+
+seed-demo: ## Demo cast: people, two shops, and a month of history
+	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
+	cd $(BACKEND) && go run ./cmd/seeddemo
 
 seed-load: ## Dev-only: 1,000 funded wallets and a k6 fixture
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)

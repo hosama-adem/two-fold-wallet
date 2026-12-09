@@ -162,3 +162,8 @@ Two lines per merged day: what you learned, what surprised you.
 
 - Learned: Level 1 is a checklist with file paths, and STRIDE only helps when each row names the control that already exists. The signup password was in `sessionStorage` for the PIN handoff. Memory is enough, because a reload already falls back to login.
 - Surprised: HSTS and a script nonce are the easy headers. `upgrade-insecure-requests` on `http://localhost` blanks the dev app, and a style nonce silently disables `'unsafe-inline'`, which the balance bar needs.
+
+## chore: production images, deployment, and demo seed data
+
+- Learned: a distroless image has no shell, so the migrate step is its own binary and a release command, with the advisory lock as the second guard. The published OTP is a config switch (`APP_ENV=demo`), and production refuses to boot if that switch is left on.
+- Surprised: the activity feed can show a month of dates while the journals themselves stay append-only at insert time. The books still match, because the seed posts through `ledger.Post` and a second run finds the same idempotency keys.

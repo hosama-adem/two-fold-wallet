@@ -83,6 +83,18 @@ curl -s localhost:8080/ready
 
 Useful targets: `migrate-down`, `migrate-new <name>`, `generate` (sqlc), `test`, `test-concurrency`, `seed`.
 
+### Deploy
+
+Distroless images for the API, worker, simulator, customer app, and admin console. Migrations run once, as `/migrate`, before the new API takes traffic. Secrets live on the host, not in the image.
+
+```bash
+make images          # api, worker, simulator
+make images-web      # Next.js standalone images
+make demo-up         # all five, plus Postgres, on localhost
+```
+
+Hosted layout, secret list, and the Fly / Railway / Vercel steps: [`docs/deploy.md`](docs/deploy.md).
+
 ### Observability
 
 Is it healthy, and why was that slow? RED metrics, money counters, and traces across the API, Postgres, and River.
@@ -112,7 +124,9 @@ pnpm test:web
 pnpm build:web
 ```
 
-`make seed` is dev-only. It opens `+251911000042` (`@devwallet`) and, when the ledger balance is zero, credits 500.00 ETB with a real top-up journal. It refuses `APP_ENV=production`.  
+`make seed` is dev-only. It opens `+251911000042` (`@devwallet`) and, when the ledger balance is zero, credits 500.00 ETB with a real top-up journal. It refuses `APP_ENV=production`.
+
+`make seed-demo` (or `./dev.sh seed-demo`) writes the portfolio cast: `@hana`, `@abel`, `@meron`, Tomoca Coffee, Shola Market, and a month of history. With `APP_ENV=demo` a new visitor verifies with `424242` and receives 500.00 ETB, then can send to `@hana`. The apps show “Simulated money. Twofold is a portfolio project.” when `NEXT_PUBLIC_DEMO_MODE=true`. Details: [`docs/deploy.md`](docs/deploy.md).  
 `Makefile` mirrors the same targets when GNU make is installed. Package layout lives under `backend/internal/` per PRD §16.2.
 
 ### Auth (current)

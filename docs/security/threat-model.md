@@ -165,4 +165,4 @@ CI job `security` runs three scanners:
 
 Unfixed image CVEs do not fail the build (`ignore-unfixed: true`). If one appears, it is written into [`findings.md`](findings.md) with the reason, not silenced in a ignore file with no sentence.
 
-Customer and admin images do not exist yet. Day 48 builds them. This scan covers the only Dockerfile in the tree.
+The API, worker, customer app, and admin console use the same shape: multi-stage build, distroless runtime, uid 65532. This scan still covers the simulator image, which is the smallest of that set.
