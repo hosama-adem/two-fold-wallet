@@ -1,0 +1,14 @@
+# Worker service. Dockerfile target: worker.
+# Pre-deploy command: none. The API service owns migrations.
+# Start command: empty (image ENTRYPOINT is /worker).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "backend/Dockerfile"
+watchPatterns = ["backend/**"]
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 10
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

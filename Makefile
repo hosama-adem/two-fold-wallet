@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down images images-web
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down images images-web demo-up demo-down
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -35,6 +35,12 @@ images: ## Distroless api, worker, and simulator images
 images-web: ## Distroless Next.js images for the customer app and the console
 	docker build -f apps/web/Dockerfile -t twofold-web:local .
 	docker build -f apps/admin/Dockerfile -t twofold-admin:local .
+
+demo-up: ## Run the distroless images with a local demo database
+	docker compose -f docker-compose.demo.yml up -d --build
+
+demo-down: ## Stop the local demo stack (keeps twofold-demo-pgdata)
+	docker compose -f docker-compose.demo.yml down
 
 worker: ## Run River workers (outbox, expiry, top-up poll, drift, settlement)
 	@test -f $(ROOT)/.env || (echo "missing .env — copy .env.example to .env" && exit 1)

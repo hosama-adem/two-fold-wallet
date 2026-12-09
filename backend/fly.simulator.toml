@@ -1,0 +1,21 @@
+# Fake Telebirr/Chapa rail. The API should call it on the private network
+# (http://twofold-simulator.internal:8091). Release any public IP after the
+# first deploy so the simulator is not on the internet.
+#   fly deploy --config fly.simulator.toml
+app = "twofold-simulator"
+primary_region = "jnb"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "simulator"
+
+[http_service]
+  internal_port = 8091
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
