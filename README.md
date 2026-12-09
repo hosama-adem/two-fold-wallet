@@ -1,207 +1,190 @@
+<p align="center">
+  <img src="docs/brand/hero.svg" alt="Twofold home screen: available balance 500.00 ETB, actions for send, request, top up, and cash out, and a recent send to Hana. Tagline: every birr, recorded twice." width="880">
+</p>
+
 # Twofold
 
 **Every birr, recorded twice.**
 
-A ledger-grade digital wallet for Ethiopia — send, receive, top up, and cash out — with a double-entry ledger underneath that makes it impossible to create or lose money by accident.
+A ledger-grade wallet for Ethiopia. You send, request, top up, and cash out. Underneath, every movement is a journal: a debit and a credit that sum to the same total. Balances are rebuilt from those lines. A retry returns the original transfer. Someone else's receipt answers as if it were not there.
 
-> Sandbox only. No real money. Simulated Telebirr / Chapa-style providers. Portfolio engineering project — not an NBE-licensed payment service.
+> Sandbox only. No real money. Telebirr and Chapa are simulated. This is a portfolio project by Hosama Adem, not an NBE-licensed payment service.
 
----
+The illustration above is the customer home, drawn to match the product: highland balance card, ETB to two decimals, the fee and the send in the same type. It is not a photograph of a hosted deploy.
 
-## Why this exists
-
-Most student wallets do `UPDATE wallets SET balance = balance - 100`. That works on a laptop and breaks under retries, concurrency, and late webhooks.
-
-Twofold exists to show the parts of a payments system that are hard to fake:
-
-- Double-entry ledger (balances rebuilt from postings)
-- Idempotent money APIs
-- Ordered locking under concurrent transfers
-- Provider webhooks, outbox jobs, drift / reconciliation
-- Admin maker-checker, risk holds, audit log
-
-The UI should feel sharp. The backend is why the project exists.
-
----
-
-## Docs (start here)
-
-| Doc | What it is |
+| | |
 |---|---|
-| [`docs/PRD.md`](docs/PRD.md) | Product, ledger, concurrency, API, NFRs |
-| [`docs/perf.md`](docs/perf.md) | k6 load test, profiles, and whether the NFR lines were met |
-| [`docs/security/threat-model.md`](docs/security/threat-model.md) | STRIDE per component, trust boundaries, what we accept |
-| [`docs/security/asvs-l1.md`](docs/security/asvs-l1.md) | OWASP ASVS 4.0.3 Level 1, with evidence |
-| [`docs/security/findings.md`](docs/security/findings.md) | Open findings. High and critical need a written reason |
-| [`docs/implementation-plan.md`](docs/implementation-plan.md) | 49 days · 7 milestones · one issue per day |
-| [`docs/design-system.md`](docs/design-system.md) | Colour, type, money formatting, components |
-| [`docs/adr/0001-double-entry-ledger.md`](docs/adr/0001-double-entry-ledger.md) | ADR: direction + positive `amount_minor` |
-| [`docs/adr/0002-idempotency.md`](docs/adr/0002-idempotency.md) | ADR: Idempotency-Key claim, hash, replay |
-| [`docs/adr/0003-lock-ordering.md`](docs/adr/0003-lock-ordering.md) | ADR: sorted wallet locks, hot system accounts stay unlocked |
-| [`docs/brand/palette.html`](docs/brand/palette.html) | Live WCAG contrast check for the palette |
-| [`docs/issues/rebrand-to-twofold.md`](docs/issues/rebrand-to-twofold.md) | Day 1 GitHub issue body (paste into GitHub) |
-| [`docs/pdf/`](docs/pdf/) | Canonical PDF originals of PRD + plan |
+| **Try it** | [Two ways in](#try-it). Images: `make demo-up`. Cast, including `@hana`: the dev database. |
+| **Why the books hold** | [Property, concurrency, drift, BOLA](#how-we-know-it-is-correct) |
+| **The engineering story** | [Case study](docs/case-study.md) · [ADR index](docs/adr/README.md) |
+| **Show it** | [3-minute demo script](docs/launch/demo.md) · [LinkedIn draft](docs/launch/linkedin.md) |
 
-Previous product (RealLedger) notes: [`docs/archive/realledger/`](docs/archive/realledger/).
+There is no public URL in this repository. The images from `make demo-up` are what a host would run. Steps, secrets, and the difference between `APP_ENV=demo` and production: [docs/deploy.md](docs/deploy.md).
 
 ---
 
-## 7 milestones (49 days → demo)
+## What a friend should be able to say
 
-| Milestone | Focus | Demo |
-|---|---|---|
-| **M1** Foundations | Auth, OTP, sessions, PIN | Sign up → `/v1/me` |
-| **M2** Ledger core | Journals, postings, immutability | Balanced journals + property tests |
-| **M3** Money movement | P2P, fees, limits, history | 1,000 concurrent transfers, zero drift |
-| **M4** Async & integrity | Providers, webhooks, outbox, drift | Top-up / cash-out via simulator |
-| **M5** Customer app | Mobile-first web | Send, top up, receipts, Playwright |
-| **M6** Requests, QR & admin | Requests, merchants, staff console | Maker-checker adjustments |
-| **M7** Hardening & launch | Risk, OTel, k6, deploy, case study | Live demo + write-up |
+Twofold is a pretend Ethiopian wallet that refuses to lose track of money. Sending birr writes two ledger lines. Doing it twice does not move the money twice. The tests check the books, the races, the cache, and the question "is this receipt yours?".
 
----
+That is the product. The rest of this file is how to run it and where the proof lives.
 
-## Stack (target)
+## Try it
 
-| Layer | Choice |
-|---|---|
-| API | Go · Gin · pgx · sqlc · goose · Postgres 16 |
-| Jobs | Transactional outbox · River |
-| Customer web | Next.js · TypeScript · design tokens |
-| Admin | Separate staff auth + TOTP MFA |
-| Ops | OpenTelemetry · Prometheus · Grafana · k6 |
+Two entry points. They are not the same database.
 
-## Run locally
+### Images, with the published code
+
+```bash
+make demo-up
+```
+
+Open http://localhost:3000. The customer image is built with the demo banner. The API is `APP_ENV=demo`.
+
+1. Create an account. The verification code is `424242`.
+2. Set a PIN. That credits **500.00 ETB** through a top-up journal.
+
+The compose database is not published on the host, and the image has no seed binary. `@hana` is not in that database. API `:8080`, customer app `:3000`, staff console `:3001`, simulator `:8091`.
+
+### Dev database, with the cast
+
+This is the path that can send to `@hana`. In `.env`, set `APP_ENV=demo`. For the web app, set `NEXT_PUBLIC_DEMO_MODE=true` so the banner is on. `424242` is accepted only when the API is in demo mode.
 
 ```bash
 cp .env.example .env
-./dev.sh up           # Postgres → container twofold-db (host port 5434)
-./dev.sh migrate-up   # goose-format SQL migrations
+./dev.sh up              # Postgres on host port 5434
+./dev.sh migrate-up
+APP_ENV=demo ./dev.sh seed-demo
+./dev.sh run             # API on :8080
+pnpm install && pnpm dev:web
+```
+
+Send **25.00 ETB** to `@hana`. Peer transfers under 100 ETB have a zero fee. The preview shows `0.00` before you confirm, and that is the number the server charges.
+
+`seed-demo` writes `@hana`, `@abel`, `@meron`, Tomoca Coffee, and Shola Market. A second run posts nothing: each movement has a stable idempotency key. It refuses `APP_ENV=production`. Seeded sign-in for that history is in [docs/deploy.md](docs/deploy.md).
+
+## Architecture
+
+Customer and staff apps talk only to the API. The API writes the journal, the idempotency claim, and the outbox row in one Postgres transaction. A separate worker delivers the outbox to River. The provider simulator settles top-ups and cash-outs and calls back with a signed webhook. Drift reads postings and compares them to cached balances. It reports. It does not rewrite the cache.
+
+```mermaid
+flowchart LR
+  subgraph clients
+    Web["Customer app"]
+    Admin["Staff console"]
+  end
+  API["Go API"]
+  PG[("Postgres")]
+  Worker["Worker"]
+  Sim["Provider simulator"]
+
+  Web --> API
+  Admin --> API
+  API -->|"journal, idempotency, outbox"| PG
+  Worker -->|"SKIP LOCKED, then River"| PG
+  Sim -->|"signed webhook"| API
+  API -->|"collect or pay"| Sim
+  Worker -->|"drift is a report"| PG
+```
+
+| Piece | Choice |
+|---|---|
+| API | Go, Gin, pgx, sqlc, goose, Postgres 16 |
+| Jobs | Transactional outbox, River, `cmd/worker` |
+| Apps | Next.js, TypeScript, one design-token source |
+| Staff | Separate users, separate JWT, TOTP, maker-checker |
+| Ops | OpenTelemetry, Prometheus, Grafana, k6 |
+
+Decisions, in plain language: [docs/adr/README.md](docs/adr/README.md).
+
+## How we know it is correct
+
+Anecdotes lie. These four checks fail the build, or they refuse to print a comforting number.
+
+| Check | What has to be true | Where |
+|---|---|---|
+| **Property** | Accepted journals balance. Invalid shapes never leave `NewJournal`. Reversing a post restores every balance. The cache matches a recompute. A wallet that must not go negative never does, and a rejected overdraft changes nothing. | `backend/internal/ledger/`, ×1000 via [rapid](https://pkg.go.dev/pgregory.net/rapid). A failure shrinks to the smallest journal. |
+| **Concurrency** | 500 transfers each way, ten debits against one balance, 50 calls on one idempotency key. Twenty passes, `-race`. No deadlock (`40P01`). The balance does not go negative. Fifty callers insert one `transactions` row. | `make test-concurrency` |
+| **Drift** | Cached balances are recomputed from postings. A mismatch opens an integrity report and bumps a gauge. The job does not "fix" the row. After the k6 storm, all 1,000 seeded wallets matched, and debits equalled credits. The gauge still read 9, from rows this storm did not create. That miss stays in the write-up. | [docs/perf.md](docs/perf.md), [drift runbook](docs/runbooks/drift-detected.md) |
+| **BOLA** | Bob, using Alice's id, gets the same **404** as a missing object. A 403 would admit the row exists. New `{id}` routes without a case fail CI. | `backend/internal/security/bola_integration_test.go` |
+
+```bash
+cd backend && go test ./internal/ledger/ -run 'TestProperty(Valid|Invalid|Flip|BalanceDelta|ApplyLines|LedgerInvariants)' -rapid.checks=1000
+make test-concurrency
+```
+
+The transfer latency target was missed, on purpose as a published result. On 8 CPUs the storm completed **13.0 transfers/s** with p95 **3,052 ms**. A CPU profile of the path was **94% argon2id**. The PIN hash stayed at 64 MiB and time 3. Weakening it would make the chart look like the spec and make a stolen PIN cheaper. `GET /v1/wallets` with no PIN was 582 rps, p95 75 ms. The story, the pool deadlock that came before the hash, and what I would do next: [docs/case-study.md](docs/case-study.md).
+
+## What it does
+
+- Phone OTP, sessions, and a PIN that gates money movement. Login stays available while the PIN is locked.
+- Wallets born in the same transaction as phone verification. Available balance is the ledger cache minus holds.
+- Peer send with a fee preview. The previewed fee is what confirm is allowed to charge.
+- Top-up and cash-out through the simulator, with a status and a next step. A declined cash-out reverses the hold.
+- Money requests, and merchant QR payments signed by the shop.
+- Staff console: TOTP, KYC review, freeze, a journal page that adds debits and credits itself, maker-checker adjustments.
+- Risk rules that allow, flag, hold, or block. A block still leaves a decision on disk. A hold does not move the books.
+
+## Run it without the full demo stack
+
+```bash
+cp .env.example .env
+./dev.sh up           # Postgres, host port 5434
+./dev.sh migrate-up
 ./dev.sh run          # API on :8080
 curl -s localhost:8080/health
 curl -s localhost:8080/ready
 ```
 
-Useful targets: `migrate-down`, `migrate-new <name>`, `generate` (sqlc), `test`, `test-concurrency`, `seed`.
+`make` mirrors the same targets when GNU make is installed. `migrate-down`, `migrate-new`, `generate` (sqlc), `test`, `seed`.
 
-### Deploy
-
-Distroless images for the API, worker, simulator, customer app, and admin console. Migrations run once, as `/migrate`, before the new API takes traffic. Secrets live on the host, not in the image.
-
-```bash
-make images          # api, worker, simulator
-make images-web      # Next.js standalone images
-make demo-up         # all five, plus Postgres, on localhost
-```
-
-Hosted layout, secret list, and the Fly / Railway / Vercel steps: [`docs/deploy.md`](docs/deploy.md).
-
-### Observability
-
-Is it healthy, and why was that slow? RED metrics, money counters, and traces across the API, Postgres, and River.
-
-```bash
-./dev.sh observe-up
-# uncomment OTEL_EXPORTER_OTLP_ENDPOINT in .env, then:
-./dev.sh run          # /metrics on :8080
-./dev.sh worker       # /metrics on :9092
-```
-
-| Surface | Where |
-|---|---|
-| Dashboard | http://localhost:3001 (Grafana, anonymous admin) |
-| Metrics | http://localhost:9090 |
-| Traces | Grafana → Explore → Tempo, or click a latency exemplar |
-| Runbooks | [`docs/runbooks/`](docs/runbooks/) — drift, outbox lag, provider down |
-
-The API stamps `trace_id` on the access log and echoes `X-Trace-ID`. Outbox rows carry that trace until the worker continues it on the deliver job, then strips it before the notification is stored. Drift must stay 0. Local sampling is always-on; a ratio sampler is a production decision, not this compose file.
-
-Customer web (`apps/web`):
+Customer web:
 
 ```bash
 pnpm install
 pnpm dev:web          # http://localhost:3000
 pnpm test:web
-pnpm build:web
 ```
 
-`make seed` is dev-only. It opens `+251911000042` (`@devwallet`) and, when the ledger balance is zero, credits 500.00 ETB with a real top-up journal. It refuses `APP_ENV=production`.
+`make seed` is dev-only. It opens `+251911000042` and, when the ledger balance is zero, credits 500.00 ETB with a real top-up journal. It refuses `APP_ENV=production`.
 
-`make seed-demo` (or `./dev.sh seed-demo`) writes the portfolio cast: `@hana`, `@abel`, `@meron`, Tomoca Coffee, Shola Market, and a month of history. With `APP_ENV=demo` a new visitor verifies with `424242` and receives 500.00 ETB, then can send to `@hana`. The apps show “Simulated money. Twofold is a portfolio project.” when `NEXT_PUBLIC_DEMO_MODE=true`. Details: [`docs/deploy.md`](docs/deploy.md).  
-`Makefile` mirrors the same targets when GNU make is installed. Package layout lives under `backend/internal/` per PRD §16.2.
-
-### Auth (current)
-
-| Concern | Behavior |
-|---|---|
-| Rate limits | In-memory token bucket on register / verify-phone / resend-otp / login (`AUTH_RATE_LIMIT_BURST`, `AUTH_RATE_LIMIT_WINDOW`). Both **IP** and **phone** keys must pass. Exceeded → `429` `rate_limited` + `Retry-After`. Proxies are not trusted by default (`ClientIP` = remote addr). |
-| Sessions | `GET /v1/me/sessions` lists active sessions (`current` from access `sid`). `DELETE /v1/me/sessions/{id}` is owner-only (`204` / `404`). Revoking the current session also fails subsequent Bearer checks (session row is revoked). |
-| Audit | Append-only `audit_logs`. Postgres rejects UPDATE, DELETE, and TRUNCATE. Login success/failure, session revoke, and logout go through `audit.Record`. Summaries are outcomes (`ok`, `invalid_credentials`, `via`) — the recorder rejects password, OTP, refresh token, and PIN fields before insert. |
-
-### Wallets (current)
-
-| Concern | Behavior |
-|---|---|
-| Open | `POST /v1/auth/verify-phone` activates the user and inserts one ETB liability account plus one wallet, in the same transaction. A second concurrent verify still leaves exactly one wallet. |
-| Balances | `GET /v1/wallets` returns `ledger_balance_minor` and `available_balance_minor`. Available is the ledger cache minus pending withdrawal holds. |
-| Freeze | `freeze_mode` is `none`, `debit` (can receive, cannot spend), or `full`. The check lives in `wallet.Allows` for the handler that posts money. Reading a balance does not apply it. |
-| Lookup | `GET /v1/recipients/lookup?q=` finds a person by phone or `@handle` and returns the display name plus a masked phone (`+251 9•• ••• 344`). The full number is not in the response. |
-
-### Idempotency (current)
-
-| Concern | Behavior |
-|---|---|
-| Header | Routes that opt in require `Idempotency-Key` (UUID v4), scoped per user. See [`docs/adr/0002-idempotency.md`](docs/adr/0002-idempotency.md). |
-| Hash | `sha256(method + path + canonical JSON body)`. Key order in the JSON does not matter. |
-| Replay | Same key + same body → stored status + body with `Idempotent-Replayed: true`. |
-| Conflicts | Same key + different body → `422 idempotency_key_reused`. Concurrent in-flight → `409 request_in_progress` + `Retry-After: 1`. |
-| Expiry | Keys live 24 hours. `DeleteExpired` is ready; the cleanup job is Day 25. Transfers mount the middleware on Day 15. |
-
-### Concurrency (current)
-
-| Concern | Behavior |
-|---|---|
-| Lock order | `POST /v1/transfers` locks both wallets and their liability accounts in sorted wallet-id order before it reads the available balance. A→B and B→A take that same order, so neither side holds the row the other is waiting for. |
-| Hot rows | `fee_revenue` and `provider_clearing:*` stay unlocked. A peer transfer does not put them in the journal, and a later fee line must not pull them into the lock set. See [`docs/adr/0003-lock-ordering.md`](docs/adr/0003-lock-ordering.md). |
-| Proof | `make test-concurrency` (or `./dev.sh test-concurrency`) fires 500 transfers each way, ten debits against one balance, and 50 requests on one `Idempotency-Key`. Twenty passes, with `-race`. Deadlock (`40P01`) fails the build. |
-
----
-
-## Accelerated path (3 days → 1 day)
-
-If you are compressing Week 1 Days 1–3 into a single day:
-
-| Block | Hours | Ship |
-|---|---|---|
-| **Morning** | ~2–3h | Day 1 docs (this commit) |
-| **Afternoon** | ~3–4h | Day 2: Go module + `internal/` packages + Docker/`make` |
-| **Evening** | ~3–4h | Day 3: goose migrations + sqlc + `users` / `otp_codes` |
-
-Do not skip **Done when** checks. Cut polish, not correctness gates.
-
----
-
-## How we know the ledger is correct
-
-Anecdotes lie. Generators do not.
-
-Property tests in [`backend/internal/ledger/`](backend/internal/ledger/) hand the posting engine thousands of random journals via [`pgregory.net/rapid`](https://pkg.go.dev/pgregory.net/rapid) and assert the invariants that make “every birr, recorded twice” true:
-
-| Invariant | Where it lives |
-|---|---|
-| `sum(debits) = sum(credits)` on every accepted journal | `property_test.go` |
-| Invalid shapes never leave `NewJournal` | `property_test.go` |
-| `reverse(post(j))` restores every balance (`applyLines`) | `property_test.go` |
-| Cached balance equals Σ `BalanceDelta` / `RecomputeBalance` | `property_test.go` + `property_integration_test.go` |
-| `allow_negative = false` accounts never go below zero | both property test files |
-| Overdraft attempts are rejected and mutate nothing | `property_integration_test.go` |
-
-CI runs the ×1000 suite under 60 seconds. A failing case shrinks to the smallest smoking gun.
+Images are distroless. Migrations are a separate `/migrate` binary, run once before the new API takes traffic, under a Postgres advisory lock. Secrets stay on the host.
 
 ```bash
-cd backend && go test ./internal/ledger/ -run 'TestProperty(Valid|Invalid|Flip|BalanceDelta|ApplyLines|LedgerInvariants)' -rapid.checks=1000
+make images           # api, worker, simulator
+make images-web
+make demo-up
 ```
 
-The other half of that claim is contention. `make test-concurrency` runs 1,000 opposing transfers, a ten-way drain, and a fifty-way idempotency collision — twenty times, with the race detector. Zero drift, no negative balance, no deadlock.
+Observability: `./dev.sh observe-up`, then the API and the worker export `/metrics`. Grafana is http://localhost:3001 when that compose file is up (the demo compose uses host port 3001 for the admin app instead). Traces go to Tempo. Runbooks: [drift](docs/runbooks/drift-detected.md), [outbox lag](docs/runbooks/outbox-lag.md), [provider down](docs/runbooks/provider-down.md).
+
+## Guarantees in the request path
+
+**Idempotency.** Money routes require `Idempotency-Key` (UUID v4), scoped per user, kept 24 hours. The hash is `sha256(method + path + canonical JSON)`. Same key and same body replays, with `Idempotent-Replayed: true`. A different body is `422 idempotency_key_reused`. In flight is `409 request_in_progress`. A 5xx is not stored, so a retry can claim the key again. [ADR 0002](docs/adr/0002-idempotency.md).
+
+**Lock order.** `POST /v1/transfers` locks both wallets in sorted id order before it reads the available balance. A→B and B→A take that same order. `fee_revenue` and `provider_clearing:*` stay unlocked, so a fee line cannot pull the platform into a queue of one. [ADR 0003](docs/adr/0003-lock-ordering.md).
+
+**Auth.** Register, verify, resend, and login are rate-limited per IP and per phone. Sessions can be listed and revoked. `audit_logs` rejects UPDATE, DELETE, and TRUNCATE. The recorder rejects password, OTP, refresh token, and PIN fields before insert.
+
+**Wallets.** `freeze_mode` is `none`, `debit`, or `full`. The check runs inside the money transaction. Reading a balance does not apply it. Lookup by phone or `@handle` returns a display name and a masked phone.
+
+## Docs
+
+| Doc | What it is |
+|---|---|
+| [docs/case-study.md](docs/case-study.md) | Problem, decisions, trade-offs, numbers, what is next |
+| [docs/adr/README.md](docs/adr/README.md) | The four ADRs, in my own words |
+| [docs/launch/demo.md](docs/launch/demo.md) | Shot list for the three-minute video |
+| [docs/launch/linkedin.md](docs/launch/linkedin.md) | Post draft, with the figures named |
+| [docs/PRD.md](docs/PRD.md) | Product, ledger, concurrency, API, NFRs |
+| [docs/perf.md](docs/perf.md) | k6, the pool deadlock, the hash, the drift gauge |
+| [docs/security/threat-model.md](docs/security/threat-model.md) | STRIDE per component |
+| [docs/security/asvs-l1.md](docs/security/asvs-l1.md) | OWASP ASVS 4.0.3 Level 1, with evidence |
+| [docs/security/findings.md](docs/security/findings.md) | Open findings |
+| [docs/implementation-plan.md](docs/implementation-plan.md) | 49 days, 7 milestones |
+| [docs/design-system.md](docs/design-system.md) | Colour, type, money formatting |
+| [docs/deploy.md](docs/deploy.md) | Images, secrets, demo seed |
+| [docs/journal.md](docs/journal.md) | What each day taught |
 
 ## Principles
 
@@ -210,10 +193,8 @@ The other half of that claim is contention. `make test-concurrency` runs 1,000 o
 3. **Nothing is edited; everything is appended.** Mistakes are fixed with reversals.
 4. **Every retry is safe.** Any request that moves money can be sent twice.
 5. **Show the exact number.** Fees previewed before confirm, enforced at confirm.
-6. **Explain every state.** “Pending” always has a reason and a next step.
-
----
+6. **Explain every state.** Pending always has a reason and a next step.
 
 ## License / credit
 
-Engineering portfolio project by **Hosama Adem**. Prior RealLedger exploration archived under `docs/archive/realledger/`.
+Engineering portfolio project by **Hosama Adem**. Prior RealLedger notes: [docs/archive/realledger/](docs/archive/realledger/).

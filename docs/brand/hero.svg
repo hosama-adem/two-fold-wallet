@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="560" viewBox="0 0 1100 560" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">Twofold — every birr, recorded twice</title>
+  <desc id="heroDesc">Illustrated customer home. Available balance 500.00 ETB, with send, request, top up, cash out, and scan. A recent send to Hana and a top-up sit under the balance. The books stay balanced because every movement is a debit and a credit.</desc>
+  <rect width="1100" height="560" fill="#F2F5F3"/>
+  <circle cx="980" cy="70" r="140" fill="#0F4A38" opacity="0.08"/>
+  <circle cx="120" cy="500" r="90" fill="#B8893B" opacity="0.16"/>
+
+  <text x="72" y="128" fill="#0F4A38" font-family="Georgia, 'Times New Roman', serif" font-size="64" font-weight="600">Twofold</text>
+  <text x="74" y="176" fill="#07140F" font-family="Georgia, 'Times New Roman', serif" font-size="28">Every birr, recorded twice.</text>
+  <text x="74" y="222" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">A wallet whose balance is a ledger.</text>
+  <text x="74" y="246" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">Send, top up, cash out. Simulated money.</text>
+
+  <g font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">
+    <rect x="74" y="286" width="248" height="36" rx="18" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="92" y="309" fill="#07140F">Debits equal credits</text>
+    <rect x="334" y="286" width="196" height="36" rx="18" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="352" y="309" fill="#07140F">Retry is safe</text>
+    <rect x="74" y="334" width="220" height="36" rx="18" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="92" y="357" fill="#07140F">Wrong owner is a 404</text>
+    <rect x="306" y="334" width="224" height="36" rx="18" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="324" y="357" fill="#07140F">Drift is reported</text>
+  </g>
+
+  <text x="74" y="430" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">Portfolio project. Not an NBE-licensed payment service.</text>
+  <text x="74" y="454" fill="#B8893B" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="650">Sandbox · Telebirr and Chapa are simulated</text>
+
+  <!-- phone -->
+  <g transform="translate(690 36)">
+    <rect x="0" y="0" width="320" height="488" rx="36" fill="#083024"/>
+    <rect x="12" y="12" width="296" height="464" rx="28" fill="#F2F5F3"/>
+    <rect x="118" y="22" width="84" height="8" rx="4" fill="#D5DED8"/>
+
+    <text x="28" y="62" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" letter-spacing="1.4">WALLET</text>
+    <text x="28" y="88" fill="#0F4A38" font-family="Georgia, serif" font-size="26">Twofold</text>
+
+    <rect x="28" y="108" width="240" height="112" rx="16" fill="#0F4A38"/>
+    <circle cx="230" cy="128" r="36" fill="#B8893B" opacity="0.28"/>
+    <text x="44" y="134" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" letter-spacing="1.2">AVAILABLE BALANCE</text>
+    <text x="44" y="172" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="28">500.00</text>
+    <text x="168" y="172" fill="#E7C98A" font-family="ui-monospace, monospace" font-size="16">ETB</text>
+    <text x="44" y="198" fill="#D5DED8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Ledger matches · no holds</text>
+
+    <g font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" fill="#07140F">
+      <rect x="28" y="236" width="44" height="44" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+      <text x="38" y="262">Send</text>
+      <rect x="78" y="236" width="58" height="44" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+      <text x="86" y="262">Request</text>
+      <rect x="142" y="236" width="52" height="44" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+      <text x="152" y="262">Top up</text>
+      <rect x="200" y="236" width="68" height="44" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+      <text x="210" y="262">Cash out</text>
+    </g>
+
+    <text x="28" y="312" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Recent</text>
+
+    <rect x="28" y="324" width="240" height="56" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="44" y="346" fill="#07140F" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">Hana</text>
+    <text x="44" y="364" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Send · completed</text>
+    <text x="176" y="350" fill="#8B2E2E" font-family="ui-monospace, monospace" font-size="13">−25.00</text>
+
+    <rect x="28" y="388" width="240" height="56" rx="12" fill="#FFFFFF" stroke="#D5DED8"/>
+    <text x="44" y="410" fill="#07140F" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">Welcome top-up</text>
+    <text x="44" y="428" fill="#3D5248" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Simulated Telebirr</text>
+    <text x="176" y="414" fill="#1B7A4A" font-family="ui-monospace, monospace" font-size="13">+500.00</text>
+  </g>
+</svg>
