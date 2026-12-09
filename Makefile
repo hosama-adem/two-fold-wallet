@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down images images-web demo-up demo-down
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-demo seed-load load-browse load-storm load-drift admin observe-up observe-down images images-web demo-up demo-down
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -84,6 +84,10 @@ generate: ## Regenerate sqlc code (requires sqlc CLI on PATH)
 seed: ## Dev-only: open the sample ETB wallet and fund it with a journal
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
 	cd $(BACKEND) && go run ./cmd/seed
+
+seed-demo: ## Demo cast: people, two shops, and a month of history
+	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
+	cd $(BACKEND) && go run ./cmd/seeddemo
 
 seed-load: ## Dev-only: 1,000 funded wallets and a k6 fixture
 	@test "$${APP_ENV}" != "production" || (echo "refusing to seed production" && exit 1)
