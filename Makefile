@@ -1,4 +1,4 @@
-.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down
+.PHONY: up down logs run worker build test test-concurrency vet lint tidy health ready migrate-up migrate-down migrate-new generate seed seed-load load-browse load-storm load-drift admin observe-up observe-down images
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)/backend
@@ -26,6 +26,11 @@ tidy: ## Refresh Go module sums
 
 build: ## Compile the API
 	cd $(BACKEND) && go build -o bin/api ./cmd/api
+
+images: ## Distroless api, worker, and simulator images
+	docker build -f $(BACKEND)/Dockerfile --target api -t twofold-api:local $(BACKEND)
+	docker build -f $(BACKEND)/Dockerfile --target worker -t twofold-worker:local $(BACKEND)
+	docker build -f $(BACKEND)/Dockerfile --target simulator -t twofold-simulator:local $(BACKEND)
 
 worker: ## Run River workers (outbox, expiry, top-up poll, drift, settlement)
 	@test -f $(ROOT)/.env || (echo "missing .env — copy .env.example to .env" && exit 1)
