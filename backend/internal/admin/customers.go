@@ -157,7 +157,10 @@ func phoneDigits(q string) string {
 	if len(d) < minPhoneDigits {
 		return ""
 	}
-	if strings.HasPrefix(d, "0") {
+	// Local Ethiopian mobiles are 09XXXXXXXX. A short digit run that
+	// happens to start with 0 (last-six search "018815") is not a local
+	// number — rewriting it to 251… would miss the E.164 suffix.
+	if strings.HasPrefix(d, "09") {
 		d = "251" + d[1:]
 	}
 	return d

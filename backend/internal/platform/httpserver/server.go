@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -228,11 +229,16 @@ func (s *Server) handleNotFound(c *gin.Context) {
 
 // Run listens until the context is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	ln, err := net.Listen("tcp", s.cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", s.cfg.HTTPAddr, err)
+	}
+
 	errCh := make(chan error, 1)
 
 	go func() {
-		s.log.Info("http listening", "addr", s.cfg.HTTPAddr)
-		if err := s.http.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		s.log.Info("http listening", "addr", ln.Addr().String())
+		if err := s.http.Serve(ln); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
 		close(errCh)
