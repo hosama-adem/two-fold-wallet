@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Production images for the API, the worker, and the provider simulator.
 
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
